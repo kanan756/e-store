@@ -2,53 +2,16 @@
 
 import Link from "next/link"
 import Image from "next/image"
+import type { Category } from "@/lib/categories"
+import { DEFAULT_CLASPO_CATEGORIES } from "@/lib/categories"
 
-const CATEGORIES = [
-  {
-    name: "Kitchen Essentials",
-    sub: "Innovative culinary gadgets, ergonomic tools, and smart food prep solutions",
-    href: "/shop?category=Kitchen+Essentials",
-    img: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=800",
-    badge: "Top Seller",
-  },
-  {
-    name: "Home Organization",
-    sub: "Declutter living spaces with modular organizers, cable tidies, and neat systems",
-    href: "/shop?category=Home+Organization",
-    img: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=800",
-    badge: "Smart Living",
-  },
-  {
-    name: "Storage Solutions",
-    sub: "Space-saving collapsible bins, stackable containers, and closet helpers",
-    href: "/shop?category=Storage+Solutions",
-    img: "https://images.unsplash.com/photo-1595428774223-ef52624120d2?q=80&w=800",
-    badge: "Space Saver",
-  },
-  {
-    name: "Cleaning Essentials",
-    sub: "Effortless cleaning tools, specialized brushes, and reusable hygiene helpers",
-    href: "/shop?category=Cleaning+Essentials",
-    img: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?q=80&w=800",
-    badge: "Daily Utility",
-  },
-  {
-    name: "Adhesive Solutions",
-    sub: "No-drill wall hooks, heavy-duty mounting strips, and damage-free hanging accessories",
-    href: "/shop?category=Adhesive+Solutions",
-    img: "https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=800",
-    badge: "No-Drill",
-  },
-  {
-    name: "Bathroom Accessories",
-    sub: "Rust-resistant shower organizers, draining soap trays, and bath storage caddies",
-    href: "/shop?category=Bathroom+Accessories",
-    img: "https://images.unsplash.com/photo-1584622781564-1d987f7333c1?q=80&w=800",
-    badge: "Waterproof",
-  },
-]
+interface CategoriesProps {
+  categories?: Category[]
+}
 
-export default function Categories() {
+export default function Categories({ categories }: CategoriesProps) {
+  const displayCategories = categories && categories.length > 0 ? categories : DEFAULT_CLASPO_CATEGORIES
+
   return (
     <section style={{ background: "#F5F5F5", padding: "80px 0", borderBottom: "1px solid #E5E5E5" }}>
       <div style={{ maxWidth: 1360, margin: "0 auto", padding: "0 24px" }}>
@@ -90,7 +53,7 @@ export default function Categories() {
           </div>
 
           <Link
-            href="/shop"
+            href="/products"
             style={{
               color: "#F36B12",
               fontSize: "14px",
@@ -115,121 +78,129 @@ export default function Categories() {
           </Link>
         </div>
 
-        {/* 6-Card Category Grid */}
+        {/* Dynamic Category Grid */}
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))",
             gap: "24px",
           }}
         >
-          {CATEGORIES.map(cat => (
-            <Link
-              key={cat.name}
-              href={cat.href}
-              style={{
-                background: "#FFFFFF",
-                borderRadius: "12px",
-                border: "1px solid #E5E5E5",
-                overflow: "hidden",
-                textDecoration: "none",
-                display: "flex",
-                flexDirection: "column",
-                boxShadow: "0 2px 10px rgba(0, 0, 0, 0.03)",
-                transition: "transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease",
-              }}
-              onMouseEnter={e => {
-                e.currentTarget.style.borderColor = "#F36B12"
-                e.currentTarget.style.transform = "translateY(-4px)"
-                e.currentTarget.style.boxShadow = "0 10px 24px rgba(243, 107, 18, 0.12)"
-              }}
-              onMouseLeave={e => {
-                e.currentTarget.style.borderColor = "#E5E5E5"
-                e.currentTarget.style.transform = "translateY(0)"
-                e.currentTarget.style.boxShadow = "0 2px 10px rgba(0, 0, 0, 0.03)"
-              }}
-            >
-              {/* Image Preview */}
-              <div
+          {displayCategories.map(cat => {
+            const href = `/products?category=${encodeURIComponent(cat.name)}`
+            const img = cat.imageUrl || "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=800"
+            const badge = cat.badge || "Featured"
+
+            return (
+              <Link
+                key={cat.id || cat.name}
+                href={href}
                 style={{
-                  position: "relative",
-                  width: "100%",
-                  aspectRatio: "16/10",
-                  background: "#FFF0E5",
+                  background: "#FFFFFF",
+                  borderRadius: "12px",
+                  border: "1px solid #E5E5E5",
                   overflow: "hidden",
+                  textDecoration: "none",
+                  display: "flex",
+                  flexDirection: "column",
+                  boxShadow: "0 2px 10px rgba(0, 0, 0, 0.03)",
+                  transition: "transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease",
+                }}
+                onMouseEnter={e => {
+                  e.currentTarget.style.borderColor = "#F36B12"
+                  e.currentTarget.style.transform = "translateY(-4px)"
+                  e.currentTarget.style.boxShadow = "0 10px 24px rgba(243, 107, 18, 0.12)"
+                }}
+                onMouseLeave={e => {
+                  e.currentTarget.style.borderColor = "#E5E5E5"
+                  e.currentTarget.style.transform = "translateY(0)"
+                  e.currentTarget.style.boxShadow = "0 2px 10px rgba(0, 0, 0, 0.03)"
                 }}
               >
-                <Image
-                  src={cat.img}
-                  alt={cat.name}
-                  fill
-                  style={{ objectFit: "cover" }}
-                  sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                />
-
+                {/* Image Preview */}
                 <div
                   style={{
-                    position: "absolute",
-                    top: 14,
-                    right: 14,
-                    background: "#F36B12",
-                    color: "#FFFFFF",
-                    fontSize: 11,
-                    fontWeight: 800,
-                    padding: "4px 10px",
-                    borderRadius: "4px",
-                    letterSpacing: "0.04em",
-                    boxShadow: "0 2px 8px rgba(243, 107, 18, 0.35)",
+                    position: "relative",
+                    width: "100%",
+                    aspectRatio: "16/10",
+                    background: "#FFF0E5",
+                    overflow: "hidden",
                   }}
                 >
-                  {cat.badge}
-                </div>
-              </div>
+                  <Image
+                    src={img}
+                    alt={cat.name}
+                    fill
+                    style={{ objectFit: "cover" }}
+                    sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                  />
 
-              {/* Text Body */}
-              <div style={{ padding: "24px 22px", display: "flex", flexDirection: "column", flexGrow: 1 }}>
-                <h3
-                  style={{
-                    fontSize: 19,
-                    fontWeight: 800,
-                    color: "#17191C",
-                    marginBottom: 8,
-                    letterSpacing: "-0.01em",
-                  }}
-                >
-                  {cat.name}
-                </h3>
-                <p
-                  style={{
-                    fontSize: 14,
-                    color: "#747474",
-                    lineHeight: 1.6,
-                    margin: "0 0 16px 0",
-                    flexGrow: 1,
-                  }}
-                >
-                  {cat.sub}
-                </p>
-
-                <div
-                  style={{
-                    fontSize: 13.5,
-                    fontWeight: 700,
-                    color: "#F36B12",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 6,
-                  }}
-                >
-                  <span>Explore Collection</span>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                    <polyline points="12,5 19,12 12,19" />
-                  </svg>
+                  {badge && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 14,
+                        right: 14,
+                        background: "#F36B12",
+                        color: "#FFFFFF",
+                        fontSize: 11,
+                        fontWeight: 800,
+                        padding: "4px 10px",
+                        borderRadius: "4px",
+                        letterSpacing: "0.04em",
+                        boxShadow: "0 2px 8px rgba(243, 107, 18, 0.35)",
+                      }}
+                    >
+                      {badge}
+                    </div>
+                  )}
                 </div>
-              </div>
-            </Link>
-          ))}
+
+                {/* Text Body */}
+                <div style={{ padding: "24px 22px", display: "flex", flexDirection: "column", flexGrow: 1 }}>
+                  <h3
+                    style={{
+                      fontSize: 19,
+                      fontWeight: 800,
+                      color: "#17191C",
+                      marginBottom: 8,
+                      letterSpacing: "-0.01em",
+                    }}
+                  >
+                    {cat.name}
+                  </h3>
+                  <p
+                    style={{
+                      fontSize: 14,
+                      color: "#747474",
+                      lineHeight: 1.6,
+                      margin: "0 0 16px 0",
+                      flexGrow: 1,
+                    }}
+                  >
+                    {cat.description}
+                  </p>
+
+                  <div
+                    style={{
+                      fontSize: 13.5,
+                      fontWeight: 700,
+                      color: "#F36B12",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <span>Explore Collection</span>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                      <polyline points="12,5 19,12 12,19" />
+                    </svg>
+                  </div>
+                </div>
+              </Link>
+            )
+          })}
         </div>
       </div>
     </section>

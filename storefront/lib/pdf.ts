@@ -58,7 +58,7 @@ export async function generateInvoicePdf({
       doc.fillColor(TEXT_MUTED).font("Helvetica").fontSize(10)
         .text("306, Radhe Kishan Arista, oppo. Hirabhai Tower, Maninagar, Ahmedabad, Gujarat - 380008", { align: "right", width: 245 })
         .text("info@claspo.store", { align: "right", width: 245 })
-        .text("+1 734 891 0248", { align: "right", width: 245 });
+        .text("+91 76228 79463", { align: "right", width: 245 });
 
       doc.moveDown(3);
 

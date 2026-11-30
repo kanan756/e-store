@@ -3,26 +3,26 @@
 import { useState, useMemo, useEffect } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import type { Product } from "@/lib/sheets"
+import type { Category } from "@/lib/categories"
 import ProductCard from "./ProductCard"
 
 interface ProductCatalogProps {
   initialProducts: Product[]
+  initialCategories?: Category[] | string[]
   initialCategory?: string
   initialQuery?: string
 }
 
 const DEFAULT_CATEGORIES = [
-  "Kitchen Tools",
-  "Home Organization",
-  "Cleaning Essentials",
-  "Adhesive Solutions",
-  "Space Saving",
+  "Home Storage & Organization",
+  "Cleaning & Utility",
   "Bathroom Accessories",
-  "Smart Home",
+  "Automotive Accessories",
 ]
 
 export default function ProductCatalog({
   initialProducts,
+  initialCategories,
   initialCategory = "all",
   initialQuery = "",
 }: ProductCatalogProps) {
@@ -46,26 +46,32 @@ export default function ProductCatalog({
     }
   }, [searchParams])
 
-  // Extract all categories dynamically from active products and merge with standard categories
+  // Extract all categories dynamically from Google Sheets categories / active products
   const categoriesList = useMemo(() => {
-    const dynamicCats = new Set<string>()
+    const combined = new Set<string>(["All Products"])
+
+    // Add categories from Google Sheets
+    if (initialCategories && initialCategories.length > 0) {
+      initialCategories.forEach((cat) => {
+        const name = typeof cat === "string" ? cat : cat.name
+        if (name && name.trim()) combined.add(name.trim())
+      })
+    }
+
+    // Add any categories from products
     initialProducts.forEach((p) => {
       if (p.category && p.category.trim()) {
-        dynamicCats.add(p.category.trim())
+        combined.add(p.category.trim())
       }
     })
 
-    // Include default categories if no dynamic ones yet, or add any known categories that have products
-    const combined = new Set<string>(["All Products"])
-    dynamicCats.forEach((c) => combined.add(c))
-
-    // If active product set doesn't have categories yet, present default catalog categories
-    if (dynamicCats.size === 0) {
+    // If still only "All Products", fallback to default categories
+    if (combined.size === 1) {
       DEFAULT_CATEGORIES.forEach((c) => combined.add(c))
     }
 
     return Array.from(combined)
-  }, [initialProducts])
+  }, [initialProducts, initialCategories])
 
   // Count items per category
   const categoryCounts = useMemo(() => {

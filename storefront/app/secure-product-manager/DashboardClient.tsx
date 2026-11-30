@@ -16,6 +16,13 @@ interface DashboardClientProps {
   initialProducts: Product[]
 }
 
+const DEFAULT_CATEGORIES = [
+  "Home Storage & Organization",
+  "Cleaning & Utility",
+  "Bathroom Accessories",
+  "Automotive Accessories",
+]
+
 export default function DashboardClient({
   initialMetrics,
   initialProducts,
@@ -31,6 +38,7 @@ export default function DashboardClient({
   // Distinct categories
   const categories = useMemo(() => {
     const set = new Set<string>()
+    DEFAULT_CATEGORIES.forEach((c) => set.add(c))
     products.forEach((p) => {
       if (p.category) set.add(p.category)
     })

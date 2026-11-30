@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { getProducts, getBlogs } from "@/lib/sheets"
+import { getProducts, getBlogs, getCategories } from "@/lib/sheets"
 import Hero from "@/components/Hero"
 import ShoppingPlatforms from "@/components/ShoppingPlatforms"
 import Categories from "@/components/Categories"
@@ -28,9 +28,10 @@ export const metadata: Metadata = {
 export const revalidate = 60
 
 export default async function HomePage() {
-  const [products, blogs] = await Promise.all([
+  const [products, blogs, categories] = await Promise.all([
     getProducts().catch(() => []),
     getBlogs(true).catch(() => []),
+    getCategories().catch(() => []),
   ])
 
   return (
@@ -42,7 +43,7 @@ export default async function HomePage() {
       <ShoppingPlatforms />
 
       {/* 3. Product Categories (Discover Smarter Living) */}
-      <Categories />
+      <Categories categories={categories} />
 
       {/* 4. Featured Products (Discover Our Popular Picks) */}
       <FeaturedProducts products={products} />

@@ -61,7 +61,7 @@ const PLATFORMS = [
     name: "WhatsApp",
     badge: "Instant Support",
     desc: "Chat directly with our customer team for quick product inquiries and assistance.",
-    href: "https://wa.me/17348910248?text=Hello%20CLASPO,%20I%20would%20like%20to%20inquire%20about%20a%20product",
+    href: "https://wa.me/917622879463?text=Hello%20CLASPO,%20I%20would%20like%20to%20inquire%20about%20a%20product",
     logo: <WhatsAppLogo />,
   },
 ]

@@ -108,6 +108,15 @@ const REQUIRED_SHEETS = {
     'used',
     'createdAt',
   ],
+  Categories: [
+    'categoryId',
+    'categoryName',
+    'slug',
+    'description',
+    'imageUrl',
+    'badge',
+    'displayOrder',
+  ],
   Products: [
     'name',
     'category',

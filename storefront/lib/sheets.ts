@@ -21,6 +21,7 @@ import { google } from "googleapis"
 import { cache } from "react"
 import fs from "fs"
 import path from "path"
+import { Category, DEFAULT_CLASPO_CATEGORIES, DEFAULT_CATEGORY_NAMES } from "./categories"
 
 // ── Rate Limiting / Caching ───────────────────────────────────────────────────
 // Google Sheets has a 60 requests per minute quota. This wrapper caches results
@@ -194,6 +195,15 @@ export const REQUIRED_SHEETS = {
 } as const
 
 export const STORE_SHEETS = {
+  Categories: [
+    "categoryId",
+    "categoryName",
+    "slug",
+    "description",
+    "imageUrl",
+    "badge",
+    "displayOrder",
+  ],
   Products: [
     "productId",
     "productName",
@@ -413,6 +423,9 @@ export interface ProductColorVariant {
   activeStock?: number | null
   stock?: number | null
 }
+
+export type { Category } from "./categories"
+export { DEFAULT_CLASPO_CATEGORIES, DEFAULT_CATEGORY_NAMES } from "./categories"
 
 export interface Product {
   rowIndex?: number
@@ -1774,6 +1787,78 @@ export async function updateOrderStatus(
       values: [[status, comments, "", now]],
     },
   })
+}
+
+// ── Categories ────────────────────────────────────────────────────────────────
+const CATEGORIES_CACHE_TTL_MS = 15_000
+let categoriesCache: { data: Category[]; timestamp: number } | null = null
+let categoriesInflight: Promise<Category[]> | null = null
+
+export function invalidateCategoriesCache() {
+  categoriesCache = null
+}
+
+export async function getCategories(): Promise<Category[]> {
+  if (!isSheetsConfigured()) {
+    return DEFAULT_CLASPO_CATEGORIES
+  }
+
+  if (categoriesCache && Date.now() - categoriesCache.timestamp < CATEGORIES_CACHE_TTL_MS) {
+    return categoriesCache.data
+  }
+
+  if (categoriesInflight) {
+    return categoriesInflight
+  }
+
+  categoriesInflight = (async () => {
+    try {
+      await ensureAllSheetsInitialized()
+      const auth = getAuth()
+      const sheets = google.sheets({ version: "v4", auth })
+      const spreadsheetId = getSheetId()
+
+      const res = await sheets.spreadsheets.values.get({
+        spreadsheetId,
+        range: "Categories!A1:G",
+      })
+
+      const allRows = res.data.values ?? []
+      if (allRows.length <= 1) {
+        categoriesCache = { data: DEFAULT_CLASPO_CATEGORIES, timestamp: Date.now() }
+        return DEFAULT_CLASPO_CATEGORIES
+      }
+
+      const dataRows = allRows.slice(1)
+      const categories: Category[] = dataRows
+        .map((r, i) => ({
+          id: r[0] || `cat_${i + 1}`,
+          name: r[1] || "",
+          slug: r[2] || (r[1] ? r[1].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : `category-${i + 1}`),
+          description: r[3] || "",
+          imageUrl: r[4] || "",
+          badge: r[5] || "",
+          displayOrder: r[6] ? Number(r[6]) : i + 1,
+        }))
+        .filter((c) => Boolean(c.name && c.name.trim() !== ""))
+        .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
+
+      if (categories.length === 0) {
+        categoriesCache = { data: DEFAULT_CLASPO_CATEGORIES, timestamp: Date.now() }
+        return DEFAULT_CLASPO_CATEGORIES
+      }
+
+      categoriesCache = { data: categories, timestamp: Date.now() }
+      return categories
+    } catch (err) {
+      console.warn("Failed to fetch categories from Google Sheets:", err)
+      return categoriesCache?.data ?? DEFAULT_CLASPO_CATEGORIES
+    } finally {
+      categoriesInflight = null
+    }
+  })()
+
+  return categoriesInflight
 }
 
 // ── Products ──────────────────────────────────────────────────────────────────

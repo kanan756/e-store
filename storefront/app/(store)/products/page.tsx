@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { getProducts } from "@/lib/sheets"
+import { getProducts, getCategories } from "@/lib/sheets"
 import ProductCatalog from "@/components/ProductCatalog"
 
 export const metadata: Metadata = {
@@ -20,8 +20,11 @@ export default async function ProductsPage({
   const categoryParam = resolved?.category || "all"
   const queryParam = resolved?.q || ""
 
-  // Fetch all active products directly from Google Sheets
-  const products = await getProducts()
+  // Fetch all active products and categories directly from Google Sheets
+  const [products, categories] = await Promise.all([
+    getProducts().catch(() => []),
+    getCategories().catch(() => []),
+  ])
 
   return (
     <div style={{ background: "var(--bg, #F9FAFB)", minHeight: "100vh" }}>
@@ -42,6 +45,7 @@ export default async function ProductsPage({
       <section style={{ padding: "48px 0 80px" }}>
         <ProductCatalog
           initialProducts={products}
+          initialCategories={categories}
           initialCategory={categoryParam}
           initialQuery={queryParam}
         />

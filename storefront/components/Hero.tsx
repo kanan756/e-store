@@ -6,22 +6,22 @@ import { useState, useEffect } from "react"
 
 const HERO_SLIDES = [
   {
-    title: "Smart Kitchen & Prep Tools",
-    category: "Kitchen Essentials",
-    img: "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=1200",
-    tag: "Popular Pick",
-  },
-  {
-    title: "Space-Saving Organization & Storage",
-    category: "Home Organization",
+    title: "Space-Saving Home Storage & Organization",
+    category: "Home Storage & Organization",
     img: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=1200",
-    tag: "Smart Living",
+    tag: "Space Saver",
   },
   {
-    title: "Adhesive Mounts & Household Utilities",
-    category: "Adhesive Solutions",
+    title: "Everyday Cleaning & Utility Essentials",
+    category: "Cleaning & Utility",
     img: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?q=80&w=1200",
-    tag: "Damage-Free",
+    tag: "Daily Utility",
+  },
+  {
+    title: "Pure Water Bathroom Accessories",
+    category: "Bathroom Accessories",
+    img: "https://images.unsplash.com/photo-1584622781564-1d987f7333c1?q=80&w=1200",
+    tag: "Waterproof",
   },
 ]
 

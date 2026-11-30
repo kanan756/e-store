@@ -264,7 +264,7 @@ export default function Footer() {
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div style={{ color: "#F36B12" }}><IcoPhone /></div>
-                <span>+1 734 891 0248</span>
+                <span>+91 76228 79463</span>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div style={{ color: "#F36B12" }}><IcoMail /></div>

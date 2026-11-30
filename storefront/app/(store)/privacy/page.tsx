@@ -58,8 +58,7 @@ export default function PrivacyPage() {
               CLASPO<br />
               3179 Black Gap Rd, Chambersburg, PA 17202<br />
               Email: info@claspo.store<br />
-              {/* Old: Phone: +91 7348910249 */}
-              Phone: +1 734 891 0248
+              Phone: +91 76228 79463
             </p>
           </section>
         </div>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useRef } from "react"
+import { useState, useRef, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
 import Link from "next/link"
@@ -19,19 +19,36 @@ interface ProductFormProps {
 }
 
 const DEFAULT_CATEGORIES = [
-  "Smart Home Solutions",
-  "Kitchen Essentials",
-  "Storage & Organization",
-  "Cleaning Accessories",
-  "Cable Assembly",
-  "Wiring Harness",
-  "Connectors & Molding",
-  "Everyday Essentials",
-  "Industrial & Automation",
+  "Home Storage & Organization",
+  "Cleaning & Utility",
+  "Bathroom Accessories",
+  "Automotive Accessories",
 ]
 
 export default function ProductForm({ initialData, isEdit = false }: ProductFormProps) {
   const router = useRouter()
+  const [categoriesList, setCategoriesList] = useState<string[]>(() => {
+    const initialCat = initialData?.category?.trim()
+    if (initialCat && !DEFAULT_CATEGORIES.includes(initialCat)) {
+      return [initialCat, ...DEFAULT_CATEGORIES]
+    }
+    return DEFAULT_CATEGORIES
+  })
+
+  useEffect(() => {
+    fetch("/api/categories")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && Array.isArray(data.categories) && data.categories.length > 0) {
+          const names: string[] = data.categories.map((c: any) => c.name).filter(Boolean)
+          setCategoriesList((prev) => {
+            const set = new Set([...names, ...prev])
+            return Array.from(set)
+          })
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   // Form State
   const [productId, setProductId] = useState(
@@ -847,7 +864,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                   >
-                    {DEFAULT_CATEGORIES.map((c) => (
+                    {categoriesList.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>

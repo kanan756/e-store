@@ -23,9 +23,6 @@ interface ShopFiltersProps {
 
 function getNormalizedCategory(rawCat: string): string {
   if (!rawCat) return ""
-  const lower = rawCat.toLowerCase()
-  if (lower.includes("connector") || lower.includes("part")) return "Connectors / Parts"
-  if (lower.includes("cable") || lower.includes("wire")) return "Cables"
   return rawCat.trim()
 }
 
