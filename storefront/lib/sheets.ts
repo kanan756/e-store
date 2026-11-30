@@ -233,6 +233,7 @@ export const STORE_SHEETS = {
     "weightUnit",
   ],
   Blogs: [
+    "blogId",
     "title",
     "keywords",
     "slug",
@@ -240,7 +241,10 @@ export const STORE_SHEETS = {
     "content",
     "metaDescription",
     "imageUrl",
+    "imagePublicId",
     "published",
+    "createdAt",
+    "updatedAt",
   ],
   Inquiries: [
     "id",
@@ -468,6 +472,7 @@ export interface Product {
 
 export interface Blog {
   rowIndex?: number
+  blogId: string
   title: string
   keywords: string
   slug: string
@@ -475,7 +480,10 @@ export interface Blog {
   content: string
   metaDescription: string
   imageUrl: string
+  imagePublicId: string
   published: boolean
+  createdAt: string
+  updatedAt: string
 }
 
 export interface Inquiry {
@@ -2537,6 +2545,47 @@ export async function deleteProduct(rowIndex: number): Promise<void> {
 }
 
 // ── Blogs ─────────────────────────────────────────────────────────────────────
+// Column layout (12 cols): blogId | title | keywords | slug | publishDate | content | metaDescription | imageUrl | imagePublicId | published | createdAt | updatedAt
+// Legacy rows (8 cols): title | keywords | slug | publishDate | content | metaDescription | imageUrl | published
+// Detection: if col A looks like a date or plain text (not a blog_... id), treat as legacy row.
+
+function parseBlogRow(r: string[], i: number): Blog {
+  const isNewSchema = r[0]?.startsWith("blog_") || r[0]?.startsWith("BLG-")
+  if (isNewSchema) {
+    return {
+      rowIndex: i + 2,
+      blogId: r[0] ?? "",
+      title: r[1] ?? "",
+      keywords: r[2] ?? "",
+      slug: r[3] ?? slugify(r[1] ?? ""),
+      publishDate: r[4] ?? "",
+      content: r[5] ?? "",
+      metaDescription: r[6] ?? "",
+      imageUrl: r[7] ?? "",
+      imagePublicId: r[8] ?? "",
+      published: (r[9] ?? "true").toLowerCase() !== "false",
+      createdAt: r[10] ?? "",
+      updatedAt: r[11] ?? "",
+    }
+  }
+  // Legacy 8-col row (title first)
+  return {
+    rowIndex: i + 2,
+    blogId: slugify(r[0] ?? ""),
+    title: r[0] ?? "",
+    keywords: r[1] ?? "",
+    slug: r[2] ?? slugify(r[0] ?? ""),
+    publishDate: r[3] ?? "",
+    content: r[4] ?? "",
+    metaDescription: r[5] ?? "",
+    imageUrl: r[6] ?? "",
+    imagePublicId: "",
+    published: (r[7] ?? "true").toLowerCase() !== "false",
+    createdAt: r[3] ?? "",
+    updatedAt: r[3] ?? "",
+  }
+}
+
 export const getBlogs = cache(
   withTTL(async (publishedOnly = false): Promise<Blog[]> => {
     if (!isSheetsConfigured()) {
@@ -2550,22 +2599,12 @@ export const getBlogs = cache(
 
       const res = await sheets.spreadsheets.values.get({
         spreadsheetId,
-        range: "Blogs!A2:H",
+        range: "Blogs!A2:L",
       })
 
       const rows = res.data.values ?? []
       return rows
-        .map((r, i) => ({
-          rowIndex: i + 2,
-          title: r[0] ?? "",
-          keywords: r[1] ?? "",
-          slug: r[2] ?? slugify(r[0] ?? ""),
-          publishDate: r[3] ?? "",
-          content: r[4] ?? "",
-          metaDescription: r[5] ?? "",
-          imageUrl: r[6] ?? "",
-          published: (r[7] ?? "true").toLowerCase() !== "false",
-        }))
+        .map((r, i) => parseBlogRow(r as string[], i))
         .filter((b) => b.title !== "")
         .filter((b) => !publishedOnly || b.published)
     } catch (err) {
@@ -2580,28 +2619,102 @@ export async function getBlogBySlug(slug: string): Promise<Blog | null> {
   return blogs.find((b) => b.slug === slug) ?? null
 }
 
-export async function appendBlog(blog: Blog): Promise<void> {
+export async function getBlogById(blogId: string): Promise<Blog | null> {
+  const blogs = await getBlogs()
+  return blogs.find((b) => b.blogId === blogId || b.slug === blogId) ?? null
+}
+
+export async function appendBlog(blog: Omit<Blog, "rowIndex">): Promise<Blog> {
+  const now = new Date().toISOString()
+  const blogId = blog.blogId || `blog_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  const slug = blog.slug || slugify(blog.title)
+  const publishDate = blog.publishDate || now.split("T")[0]
+
+  if (isSheetsConfigured()) {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: "Blogs!A:L",
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [
+          [
+            blogId,
+            blog.title,
+            blog.keywords ?? "",
+            slug,
+            publishDate,
+            blog.content,
+            blog.metaDescription ?? "",
+            blog.imageUrl ?? "",
+            blog.imagePublicId ?? "",
+            blog.published !== false ? "true" : "false",
+            now,
+            now,
+          ],
+        ],
+      },
+    })
+  }
+
+  return { ...blog, blogId, slug, publishDate, createdAt: now, updatedAt: now }
+}
+
+export async function updateBlog(rowIndex: number, updates: Partial<Blog>): Promise<void> {
   if (!isSheetsConfigured()) return
   await ensureAllSheetsInitialized()
   const auth = getAuth()
   const sheets = google.sheets({ version: "v4", auth })
   const spreadsheetId = getSheetId()
 
-  await sheets.spreadsheets.values.append({
+  const now = new Date().toISOString()
+
+  // Read existing row first to merge
+  const res = await sheets.spreadsheets.values.get({
     spreadsheetId,
-    range: "Blogs!A:H",
+    range: `Blogs!A${rowIndex}:L${rowIndex}`,
+  })
+  const existing = (res.data.values?.[0] ?? []) as string[]
+  const current = parseBlogRow(existing, rowIndex - 2)
+
+  const merged = {
+    blogId: current.blogId,
+    title: updates.title ?? current.title,
+    keywords: updates.keywords ?? current.keywords,
+    slug: updates.slug ?? current.slug,
+    publishDate: updates.publishDate ?? current.publishDate,
+    content: updates.content ?? current.content,
+    metaDescription: updates.metaDescription ?? current.metaDescription,
+    imageUrl: updates.imageUrl ?? current.imageUrl,
+    imagePublicId: updates.imagePublicId ?? current.imagePublicId,
+    published: updates.published !== undefined ? updates.published : current.published,
+    createdAt: current.createdAt,
+    updatedAt: now,
+  }
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `Blogs!A${rowIndex}:L${rowIndex}`,
     valueInputOption: "RAW",
     requestBody: {
       values: [
         [
-          blog.title,
-          blog.keywords,
-          blog.slug || slugify(blog.title),
-          blog.publishDate || new Date().toISOString().split("T")[0],
-          blog.content,
-          blog.metaDescription,
-          blog.imageUrl ?? "",
-          blog.published !== false ? "true" : "false",
+          merged.blogId,
+          merged.title,
+          merged.keywords,
+          merged.slug,
+          merged.publishDate,
+          merged.content,
+          merged.metaDescription,
+          merged.imageUrl,
+          merged.imagePublicId,
+          merged.published ? "true" : "false",
+          merged.createdAt,
+          merged.updatedAt,
         ],
       ],
     },
@@ -2646,11 +2759,17 @@ export async function updateBlogPublished(rowIndex: number, published: boolean):
   const sheets = google.sheets({ version: "v4", auth })
   const spreadsheetId = getSheetId()
 
-  await sheets.spreadsheets.values.update({
+  const now = new Date().toISOString()
+
+  await sheets.spreadsheets.values.batchUpdate({
     spreadsheetId,
-    range: `Blogs!H${rowIndex}`,
-    valueInputOption: "RAW",
-    requestBody: { values: [[published ? "true" : "false"]] },
+    requestBody: {
+      valueInputOption: "RAW",
+      data: [
+        { range: `Blogs!J${rowIndex}`, values: [[published ? "true" : "false"]] },
+        { range: `Blogs!L${rowIndex}`, values: [[now]] },
+      ],
+    },
   })
 }
 

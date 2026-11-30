@@ -18,6 +18,7 @@ import { notFound } from "next/navigation"
 import Image from "next/image"
 import Link from "next/link"
 import type { Metadata } from "next"
+import BackButton from "@/components/BackButton"
 
 export const revalidate = 3600
 
@@ -92,13 +93,16 @@ export default async function BlogDetailPage({ params }: { params: Promise<{ slu
     <div style={{ minHeight: "100vh", paddingTop: 160, paddingBottom: 80 }}>
       <div className="W" style={{ maxWidth: 780 }}>
 
-        {/* Breadcrumb */}
-        <div style={{ marginBottom: 32, fontSize: 14, color: "var(--text2)" }}>
-          <Link href="/" style={{ color: "var(--text2)", textDecoration: "none" }}>Home</Link>
-          <span style={{ margin: "0 8px" }}>›</span>
-          <Link href="/blog" style={{ color: "var(--text2)", textDecoration: "none" }}>Blog</Link>
-          <span style={{ margin: "0 8px" }}>›</span>
-          <span style={{ color: "var(--text)" }}>{blog.title}</span>
+        {/* Navigation & Breadcrumb */}
+        <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 32, flexWrap: "wrap" }}>
+          <BackButton fallbackRoute="/blog" />
+          <div style={{ fontSize: 14, color: "var(--text2)", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <Link href="/" style={{ color: "var(--text2)", textDecoration: "none" }}>Home</Link>
+            <span>›</span>
+            <Link href="/blog" style={{ color: "var(--text2)", textDecoration: "none" }}>Blog</Link>
+            <span>›</span>
+            <span style={{ color: "var(--text)" }}>{blog.title}</span>
+          </div>
         </div>
 
         {/* Tags */}
@@ -148,15 +152,7 @@ export default async function BlogDetailPage({ params }: { params: Promise<{ slu
 
         {/* Back link */}
         <div style={{ marginTop: 48, paddingTop: 32, borderTop: "1px solid var(--bd)" }}>
-          <Link
-            href="/blog"
-            style={{
-              display: "inline-flex", alignItems: "center", gap: 8,
-              color: "#60a5fa", textDecoration: "none", fontWeight: 700, fontSize: 15,
-            }}
-          >
-            ← Back to Blog
-          </Link>
+          <BackButton fallbackRoute="/blog" label="Back to Blogs" />
         </div>
       </div>
     </div>
