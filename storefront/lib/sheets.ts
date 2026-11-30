@@ -1043,12 +1043,12 @@ export async function appendPasswordReset(
 
 export async function getPasswordResetByTokenHash(
   tokenHash: string,
-  email: string
+  email?: string
 ): Promise<PasswordResetRecord | null> {
-  const cleanEmail = email.trim().toLowerCase()
+  const cleanEmail = email ? email.trim().toLowerCase() : undefined
   const localList = loadLocalFile<PasswordResetRecord>(LOCAL_RESET_FILE)
   const localMatch = localList.find(
-    (r) => r.tokenHash === tokenHash && r.email.toLowerCase() === cleanEmail && r.used !== "true"
+    (r) => r.tokenHash === tokenHash && (!cleanEmail || r.email.toLowerCase() === cleanEmail) && r.used !== "true"
   )
 
   if (!isSheetsConfigured()) {
@@ -1079,7 +1079,7 @@ export async function getPasswordResetByTokenHash(
     }))
 
     const match = sheetRecords.find(
-      (r) => r.tokenHash === tokenHash && r.email.toLowerCase() === cleanEmail && r.used !== "true"
+      (r) => r.tokenHash === tokenHash && (!cleanEmail || r.email.toLowerCase() === cleanEmail) && r.used !== "true"
     )
 
     return match || localMatch || null

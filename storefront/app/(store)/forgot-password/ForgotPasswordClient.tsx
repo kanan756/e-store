@@ -9,11 +9,13 @@ export default function ForgotPasswordClient() {
   const [loading, setLoading] = useState(false)
   const [status, setStatus] = useState<"idle" | "success" | "error">("idle")
   const [message, setMessage] = useState("")
+  const [showErrorPopup, setShowErrorPopup] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
     setMessage("")
+    setShowErrorPopup(false)
 
     try {
       const res = await fetch("/api/auth/forgot-password", {
@@ -29,10 +31,11 @@ export default function ForgotPasswordClient() {
       }
 
       setStatus("success")
-      setMessage(data.message || "If an account with that email exists, a password reset link has been sent.")
+      setMessage(data.message || "A password reset link has been sent.")
     } catch (err: any) {
       setStatus("error")
       setMessage(err.message || "An unexpected error occurred. Please try again.")
+      setShowErrorPopup(true)
     } finally {
       setLoading(false)
     }
@@ -195,6 +198,85 @@ export default function ForgotPasswordClient() {
           </div>
         </div>
       </div>
+
+      {/* Error Popup Modal */}
+      {showErrorPopup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "rgba(0, 0, 0, 0.45)",
+            backdropFilter: "blur(3px)",
+            padding: 16,
+          }}
+          onClick={() => setShowErrorPopup(false)}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 420,
+              background: "#FFFFFF",
+              borderRadius: 16,
+              border: "1px solid #E5E5E5",
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.2)",
+              padding: "32px 28px",
+              textAlign: "center",
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: "50%",
+                background: "#FEF2F2",
+                border: "1px solid #FCA5A5",
+                color: "#DC2626",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                margin: "0 auto 18px",
+              }}
+            >
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <line x1="12" y1="8" x2="12" y2="12" />
+                <line x1="12" y1="16" x2="12.01" y2="16" />
+              </svg>
+            </div>
+            <h3 style={{ fontSize: 19, fontWeight: 800, color: "#17191C", marginBottom: 10 }}>
+              Email Not Found
+            </h3>
+            <p style={{ fontSize: 14.5, color: "#555555", lineHeight: 1.55, margin: "0 0 24px" }}>
+              {message}
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowErrorPopup(false)}
+              style={{
+                width: "100%",
+                padding: "13px 24px",
+                background: "#F36B12",
+                color: "#FFFFFF",
+                fontWeight: 700,
+                fontSize: 14.5,
+                borderRadius: 8,
+                border: "none",
+                cursor: "pointer",
+                boxShadow: "0 4px 14px rgba(243, 107, 18, 0.3)",
+              }}
+            >
+              Try Again
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

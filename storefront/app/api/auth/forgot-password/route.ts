@@ -9,6 +9,60 @@ const forgotSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address"),
 })
 
+/**
+ * Resolves the base application URL for password reset links and external redirects.
+ * Priorities:
+ * 1. APP_URL (preferred server-only configuration)
+ * 2. NEXT_PUBLIC_APP_URL
+ * 3. Incoming Request origin / x-forwarded-host (dynamically tracks deployed domain)
+ * 4. VERCEL_PROJECT_PRODUCTION_URL / VERCEL_URL
+ * 5. NEXTAUTH_URL / NEXT_PUBLIC_STORE_URL (if not localhost in production)
+ * 6. Production fallback: https://claspo-store-phi-mauve.vercel.app
+ * 7. Development fallback: http://localhost:3000
+ */
+export function getAppBaseUrl(request?: Request): string {
+  if (process.env.APP_URL) {
+    return process.env.APP_URL.trim().replace(/\/+$/, "")
+  }
+  if (process.env.NEXT_PUBLIC_APP_URL) {
+    return process.env.NEXT_PUBLIC_APP_URL.trim().replace(/\/+$/, "")
+  }
+
+  if (request) {
+    const origin = request.headers.get("origin")
+    if (origin && !origin.includes("localhost") && !origin.includes("127.0.0.1")) {
+      return origin.trim().replace(/\/+$/, "")
+    }
+
+    const host = request.headers.get("x-forwarded-host") || request.headers.get("host")
+    const proto = request.headers.get("x-forwarded-proto") || (host?.includes("localhost") ? "http" : "https")
+    if (host && !host.includes("localhost") && !host.includes("127.0.0.1")) {
+      return `${proto}://${host}`.trim().replace(/\/+$/, "")
+    }
+  }
+
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`.trim().replace(/\/+$/, "")
+  }
+  if (process.env.VERCEL_URL) {
+    return `https://${process.env.VERCEL_URL}`.trim().replace(/\/+$/, "")
+  }
+
+  const envUrl = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_STORE_URL
+  if (envUrl) {
+    const trimmed = envUrl.trim().replace(/\/+$/, "")
+    if (process.env.NODE_ENV !== "production" || (!trimmed.includes("localhost") && !trimmed.includes("127.0.0.1"))) {
+      return trimmed
+    }
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    return "https://claspo-store-phi-mauve.vercel.app"
+  }
+
+  return "http://localhost:3000"
+}
+
 export async function POST(request: Request) {
   // Rate limit: max 5 requests per 15 minutes per IP
   const { success, resetAt } = rateLimit(request, { key: "forgot-password", limit: 5, windowMs: 15 * 60_000 })
@@ -30,15 +84,11 @@ export async function POST(request: Request) {
     const email = parsed.data.email.toLowerCase()
     const user = await getUserByEmail(email)
 
-    // Safe response: Always return success message whether user exists or not,
-    // to prevent email enumeration attacks!
-    const genericResponse = NextResponse.json({
-      success: true,
-      message: "If an account with that email address exists, a password reset link has been sent.",
-    })
-
     if (!user) {
-      return genericResponse
+      return NextResponse.json(
+        { error: "Email address not found. Please enter a registered email address." },
+        { status: 404 }
+      )
     }
 
     // Generate single-use secure random token
@@ -65,7 +115,7 @@ export async function POST(request: Request) {
       `Password reset link requested for ${user.email}`
     ).catch(() => {})
 
-    const baseUrl = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_STORE_URL || "http://localhost:3000"
+    const baseUrl = getAppBaseUrl(request)
     const resetUrl = `${baseUrl}/reset-password?token=${plainToken}&email=${encodeURIComponent(user.email)}`
 
     // Send email via Nodemailer
@@ -75,7 +125,10 @@ export async function POST(request: Request) {
       resetUrl,
     })
 
-    return genericResponse
+    return NextResponse.json({
+      success: true,
+      message: `A password reset link has been sent to ${user.email}. Please check your inbox.`,
+    })
   } catch (err) {
     console.error("Forgot password error:", err)
     return NextResponse.json({ error: "An unexpected error occurred. Please try again." }, { status: 500 })

@@ -57,7 +57,7 @@ export default function ResetPasswordClient() {
     setError("")
     setSuccess("")
 
-    if (!token || !email) {
+    if (!token) {
       setError("Invalid password reset link. Please request a new one.")
       return
     }
@@ -74,7 +74,7 @@ export default function ResetPasswordClient() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email,
+          email: email || undefined,
           token,
           password,
           confirmPassword,
@@ -174,7 +174,7 @@ export default function ResetPasswordClient() {
             </div>
           )}
 
-          {!token || !email ? (
+          {!token ? (
             <div style={{ textAlign: "center", padding: "20px 0" }}>
               <p style={{ color: "#DC2626", fontWeight: 600, marginBottom: 20 }}>
                 This password reset link is invalid or incomplete.

@@ -563,7 +563,7 @@ export async function sendPasswordResetEmail({
 
   try {
     if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
-      console.log(`[Email Mock] Password reset link for ${to}: ${resetUrl}`)
+      console.log(`[Email Mock] Password reset email queued for ${to}`)
       return true
     }
     await transporter.sendMail({
@@ -575,7 +575,7 @@ export async function sendPasswordResetEmail({
     return true
   } catch (err) {
     console.error("Failed to send password reset email:", err)
-    console.log(`[Email Fallback] Password reset link for ${to}: ${resetUrl}`)
+    console.log(`[Email Fallback] Failed to send password reset email to ${to}`)
     return false
   }
 }

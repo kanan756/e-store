@@ -12,7 +12,7 @@ import {
 import { rateLimit } from "@/lib/rate-limit"
 
 const resetSchema = z.object({
-  email: z.string().trim().email(),
+  email: z.string().trim().email().optional(),
   token: z.string().min(10, "Invalid reset token"),
   password: z
     .string()
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     }
 
     const { email, token, password } = parsed.data
-    const cleanEmail = email.toLowerCase()
+    const cleanEmail = email ? email.toLowerCase() : undefined
 
     // 1. Compute SHA-256 token hash to look up in Password Reset sheet
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex")
@@ -64,7 +64,8 @@ export async function POST(request: Request) {
     }
 
     // 2. Fetch User from Users sheet
-    const user = await getUserByEmail(cleanEmail)
+    const targetEmail = (cleanEmail || resetRecord.email).toLowerCase()
+    const user = await getUserByEmail(targetEmail)
     if (!user) {
       return NextResponse.json({ error: "User account could not be found." }, { status: 404 })
     }
