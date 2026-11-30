@@ -2,14 +2,14 @@
 
 /**
  * @file CheckoutClient.tsx
- * @description Manages the checkout form, user input validation, and Stripe payment integration.
+ * @description Manages the checkout form, user input validation, and Razorpay payment integration.
  * 
  * Logic Highlights:
  * 1. Zod Validation: Ensures all fields (firstName, email, etc.) are properly filled before submission.
  * 2. Local Storage (Save Info): Allows users to save their address for future checkouts via localStorage.
- * 3. Stripe Integration: Instead of trusting the cart prices from the frontend (which can be manipulated), 
+ * 3. Razorpay Integration: Instead of trusting the cart prices from the frontend (which can be manipulated), 
  *    it sends only the product IDs (handles) and quantities to the server. The server fetches the real 
- *    prices from Google Sheets and creates a secure Stripe session.
+ *    prices from Google Sheets and creates a secure Razorpay order.
  */
 
 import { useState, useCallback, useEffect, useRef } from "react"
@@ -33,15 +33,54 @@ interface RazorpayOptions {
   amount: number
   currency: string
   name: string
-  description: string
-  handler: (response: RazorpayResponse) => void
-  prefill: { name: string; email: string; contact: string }
-  theme: { color: string }
-  modal?: { ondismiss: () => void }
+  description?: string
+  order_id?: string
+  handler: (response: RazorpayResponse) => void | Promise<void>
+  prefill?: { name?: string; email?: string; contact?: string }
+  theme?: { color?: string }
+  modal?: { ondismiss?: () => void }
 }
-interface RazorpayInstance { open(): void }
+interface RazorpayInstance {
+  open(): void
+  on(event: string, callback: (response: any) => void): void
+}
 interface RazorpayResponse {
   razorpay_payment_id: string
+  razorpay_order_id: string
+  razorpay_signature: string
+}
+
+const loadRazorpayScript = (): Promise<boolean> => {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") return resolve(false)
+    if ((window as any).Razorpay) return resolve(true)
+
+    const existing = document.querySelector('script[src*="checkout.razorpay.com"]')
+    if (existing) {
+      if ((window as any).Razorpay) return resolve(true)
+      existing.addEventListener("load", () => resolve(true))
+      existing.addEventListener("error", () => resolve(false))
+      let attempts = 0
+      const interval = setInterval(() => {
+        attempts++
+        if ((window as any).Razorpay) {
+          clearInterval(interval)
+          resolve(true)
+        } else if (attempts > 30) {
+          clearInterval(interval)
+          resolve(false)
+        }
+      }, 100)
+      return
+    }
+
+    const script = document.createElement("script")
+    script.src = "https://checkout.razorpay.com/v1/checkout.js"
+    script.async = true
+    script.onload = () => resolve(true)
+    script.onerror = () => resolve(false)
+    document.body.appendChild(script)
+  })
 }
 
 interface FormData {
@@ -263,7 +302,12 @@ export default function CheckoutClient() {
 
         const expectedTotal = subtotal + shippingCharge
 
-        const res = await fetch("/api/stripe/checkout-session", {
+        const isLoaded = await loadRazorpayScript()
+        if (!isLoaded) {
+          throw new Error("Unable to load Razorpay payment gateway. Please check your internet connection.")
+        }
+
+        const res = await fetch("/api/razorpay/create-order", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -282,8 +326,6 @@ export default function CheckoutClient() {
               quantity: i.quantity,
               selectedColor: i.selectedColor ?? null,
             })),
-            successUrl: `${window.location.origin}/order-confirmed?session_id={CHECKOUT_SESSION_ID}`,
-            cancelUrl: `${window.location.origin}/checkout`,
           }),
         })
         const data = await res.json()
@@ -291,18 +333,68 @@ export default function CheckoutClient() {
           await syncCart()
           throw new Error(data.error || "Prices have changed. Please review your updated total.")
         }
-        if (!res.ok) throw new Error(data.error || "Failed to initialize Stripe checkout")
-        if (data.url) {
-          // Store token in sessionStorage so order-confirmed can build the
-          // invoice download URL without exposing it in the browser history.
-          if (data.downloadToken) {
-            sessionStorage.setItem("invoice_token", data.downloadToken)
-          }
-          clearCart()
-          window.location.href = data.url
-        } else {
-          throw new Error("No checkout URL returned")
+        if (!res.ok) throw new Error(data.error || "Failed to initialize Razorpay checkout")
+
+        const options: RazorpayOptions = {
+          key: data.keyId,
+          amount: data.amount,
+          currency: data.currency || "INR",
+          name: "CLASPO",
+          description: "Smart Home Solutions Order",
+          order_id: data.orderId,
+          prefill: {
+            name: `${details.firstName} ${details.lastName}`,
+            email: details.email,
+            contact: details.phone || "",
+          },
+          theme: {
+            color: "#F36B12",
+          },
+          handler: async function (response: RazorpayResponse) {
+            try {
+              setLoading(true)
+              const verifyRes = await fetch("/api/razorpay/verify-payment", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                  orderDetails: data.orderDetails,
+                }),
+              })
+
+              const verifyData = await verifyRes.json()
+              if (!verifyRes.ok || !verifyData.success) {
+                throw new Error(verifyData.error || "Payment verification failed. Please contact support.")
+              }
+
+              if (verifyData.invoiceToken) {
+                sessionStorage.setItem("invoice_token", verifyData.invoiceToken)
+              }
+              clearCart()
+              window.location.href = `/order-confirmed?payment_id=${response.razorpay_payment_id}`
+            } catch (vErr: any) {
+              setError(vErr.message || "Payment verification failed.")
+              setLoading(false)
+              isSubmitting.current = false
+            }
+          },
+          modal: {
+            ondismiss: function () {
+              setLoading(false)
+              isSubmitting.current = false
+            },
+          },
         }
+
+        const rzp = new window.Razorpay(options)
+        rzp.on("payment.failed", function (failResp: any) {
+          setError(failResp?.error?.description || "Payment failed. Please try another payment method.")
+          setLoading(false)
+          isSubmitting.current = false
+        })
+        rzp.open()
       } catch (err: any) {
         setError(err.message || "Something went wrong. Please try again.")
         setLoading(false)
@@ -572,11 +664,12 @@ export default function CheckoutClient() {
               </button>
 
               <p style={{ textAlign: "center", marginTop: 12, fontSize: 12, color: "var(--textM)" }}>
-                Secured by Stripe
+                Secured by Razorpay
               </p>
             </div>
           </div>
         </form>
+        <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
       </div>
     </div>
   )

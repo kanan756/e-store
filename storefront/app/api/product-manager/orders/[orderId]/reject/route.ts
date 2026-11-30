@@ -92,22 +92,25 @@ export async function POST(
     console.error("Stock restore failed on rejection:", err)
   }
 
-  // 3. Issue Stripe refund if requested and payment was collected
+  // 3. Issue Razorpay refund if requested and payment was collected
   let refundIssued = false
   let refundError: string | undefined
   if (refundPayment && order.transactionId && order.paymentStatus === "Paid") {
     try {
-      const Stripe = (await import("stripe")).default
-      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
-        apiVersion: "2025-01-27.acacia" as any,
+      const Razorpay = (await import("razorpay")).default
+      const razorpay = new Razorpay({
+        key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID || "",
+        key_secret: process.env.RAZORPAY_KEY_SECRET || "",
       })
-      await stripe.refunds.create({
-        payment_intent: order.transactionId,
-        reason: "requested_by_customer",
+      await razorpay.payments.refund(order.transactionId, {
+        notes: {
+          orderId,
+          reason: body.rejectionReason || "Order rejected by store manager",
+        },
       })
       refundIssued = true
     } catch (err: any) {
-      console.error("Stripe refund failed:", err)
+      console.error("Razorpay refund failed:", err)
       refundError = err.message || "Refund failed"
     }
   }

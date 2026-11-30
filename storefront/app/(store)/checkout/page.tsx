@@ -3,7 +3,7 @@ import CheckoutClient from "./CheckoutClient"
 
 export const metadata: Metadata = {
   title: "Checkout",
-  description: "Complete your order securely with Stripe.",
+  description: "Complete your order securely with Razorpay.",
   robots: { index: false },
 }
 

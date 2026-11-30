@@ -27,7 +27,7 @@ export default function PrivacyPage() {
               <br /><br />
               • <strong>Identity Data</strong> includes first name, last name, username or similar identifier.<br />
               • <strong>Contact Data</strong> includes billing address, delivery address, email address and telephone numbers.<br />
-              • <strong>Financial Data</strong> includes payment card details (processed securely via our third-party payment gateways like Stripe).<br />
+              • <strong>Financial Data</strong> includes payment details (processed securely via our third-party payment gateway Razorpay).<br />
               • <strong>Transaction Data</strong> includes details about payments to and from you and other details of products and services you have purchased from us.
             </p>
           </section>

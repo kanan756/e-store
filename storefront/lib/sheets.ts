@@ -1465,7 +1465,7 @@ export async function appendOrder(orderData: {
   const subtotal = orderData.subtotal ?? totalAmount
   const shippingCharge = orderData.shippingCharge ?? 0
   const discount = orderData.discount ?? 0
-  const paymentMethod = orderData.paymentMethod || "Stripe"
+  const paymentMethod = orderData.paymentMethod || "Razorpay"
   const paymentStatus = orderData.paymentStatus || "Paid"
   const orderStatus = orderData.orderStatus || "Pending"
   const transactionId = orderData.transactionId || orderData.paymentId || ""

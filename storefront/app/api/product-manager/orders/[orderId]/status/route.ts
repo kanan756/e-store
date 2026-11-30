@@ -140,18 +140,21 @@ export async function POST(
 
     if (refundPayment && order.transactionId && order.paymentStatus === "Paid") {
       try {
-        const Stripe = (await import("stripe")).default
-        const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
-          apiVersion: "2025-01-27.acacia" as any,
+        const Razorpay = (await import("razorpay")).default
+        const razorpay = new Razorpay({
+          key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID || "",
+          key_secret: process.env.RAZORPAY_KEY_SECRET || "",
         })
-        await stripe.refunds.create({
-          payment_intent: order.transactionId,
-          reason: "requested_by_customer",
+        await razorpay.payments.refund(order.transactionId, {
+          notes: {
+            orderId,
+            reason: "Order rejected by manager",
+          },
         })
         refundIssued = true
-      } catch (stripeErr: any) {
-        console.error("Stripe refund failed:", stripeErr)
-        refundError = stripeErr.message || "Stripe refund failed"
+      } catch (rzpErr: any) {
+        console.error("Razorpay refund failed:", rzpErr)
+        refundError = rzpErr.message || "Razorpay refund failed"
       }
     }
   }

@@ -35,6 +35,11 @@ const FALLBACK_BLOGS = [
   },
 ]
 
+function isValidImageUrl(url?: string | null): boolean {
+  if (!url) return false
+  return url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/")
+}
+
 export default function LatestBlogs({ blogs = [] }: LatestBlogsProps) {
   // Use actual blogs from Google Sheets first, fallback to home living articles if empty
   const displayBlogs = blogs && blogs.length > 0 ? blogs.slice(0, 3) : FALLBACK_BLOGS
@@ -142,7 +147,7 @@ export default function LatestBlogs({ blogs = [] }: LatestBlogsProps) {
               {/* Media */}
               <Link href={`/blog/${b.slug}`} prefetch={false} style={{ position: "relative", width: "100%", aspectRatio: "16/9", display: "block", background: "#F5F5F5", overflow: "hidden" }}>
                 <Image
-                  src={b.imageUrl || "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=800"}
+                  src={isValidImageUrl(b.imageUrl) ? b.imageUrl! : "https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=800"}
                   alt={b.title}
                   fill
                   style={{ objectFit: "cover" }}

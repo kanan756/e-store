@@ -160,7 +160,7 @@ export default function OrdersClient({ initialOrders }: OrdersClientProps) {
       )
       const extras: string[] = []
       if (data.stockRestored) extras.push("stock restored")
-      if (data.refundIssued) extras.push("Stripe refund initiated")
+      if (data.refundIssued) extras.push("Razorpay refund initiated")
       if (data.refundError) extras.push(`refund warning: ${data.refundError}`)
 
       showToast(
@@ -609,7 +609,7 @@ export default function OrdersClient({ initialOrders }: OrdersClientProps) {
                   checked={refundOnReject}
                   onChange={(e) => setRefundOnReject(e.target.checked)}
                 />
-                <span>Issue automatic Stripe refund ({formatPrice(rejectModalOrder.totalAmount)})</span>
+                <span>Issue automatic Razorpay refund ({formatPrice(rejectModalOrder.totalAmount)})</span>
               </label>
             )}
 

@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { generateInvoicePdf, InvoiceLineItem } from "@/lib/pdf";
 import { verifyInvoiceToken } from "@/lib/invoice-token";
-import Stripe from "stripe";
 
 function parseProductString(product: string): Array<{ name: string; quantity: number }> {
   return product
@@ -30,23 +29,15 @@ export async function GET(request: Request) {
   }
 
   try {
-    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", { apiVersion: "2025-01-27.acacia" as any });
-
-    let lookupId = paymentId;
-    let stripeSession: Stripe.Checkout.Session | null = null;
-
-    if (paymentId.startsWith("cs_")) {
-      stripeSession = await stripe.checkout.sessions.retrieve(paymentId);
-      if (stripeSession.payment_intent) {
-        lookupId = stripeSession.payment_intent as string;
-      }
-    }
-
     const { getOrderByPaymentId, getProducts } = await import("@/lib/sheets");
     const [order, products] = await Promise.all([
-      getOrderByPaymentId(lookupId),
+      getOrderByPaymentId(paymentId),
       getProducts().catch(() => []),
     ]);
+
+    if (!order) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
 
     const productMap = new Map(
       products.map((p) => [
@@ -57,45 +48,36 @@ export async function GET(request: Request) {
       ])
     );
 
-    // Determine invoice data: prefer the saved order, fall back to Stripe session
-    // when the webhook hasn't written the order to Sheets yet (race condition on mobile).
-    let orderId: string;
-    let customerName: string;
-    let email: string;
-    let productStr: string;
-    let amount: number;
+    const orderId = order.orderId;
+    const customerName = order.customerName || "Customer";
+    const email = order.email || "";
+    const productStr = order.product || "CLASPO Order";
+    const amount = order.totalAmount || order.amount || 0;
 
-    if (order) {
-      orderId = order.orderId;
-      customerName = order.customerName;
-      email = order.email;
-      productStr = order.product;
-      amount = order.amount;
-    } else {
-      // Order not in Sheets yet — fetch from Stripe session directly
-      if (!stripeSession && lookupId.startsWith("pi_")) {
-        const sessions = await stripe.checkout.sessions.list({ payment_intent: lookupId, limit: 1 });
-        stripeSession = sessions.data[0] ?? null;
-      }
+    let items: InvoiceLineItem[] = [];
 
-      if (!stripeSession) {
-        return NextResponse.json({ error: "Order not found" }, { status: 404 });
-      }
-
-      const meta = stripeSession.metadata ?? {};
-      orderId = `INV-${stripeSession.id.slice(-8).toUpperCase()}`;
-      customerName = meta.customerName || stripeSession.customer_details?.name || "Customer";
-      email = meta.email || stripeSession.customer_details?.email || "";
-      productStr = meta.productSummary || "Stripe Order";
-      amount = stripeSession.amount_total != null ? stripeSession.amount_total / 100 : 0;
+    // If order has JSON items stored, parse them directly
+    if (order.items && order.items.startsWith("[")) {
+      try {
+        const parsedJson = JSON.parse(order.items);
+        if (Array.isArray(parsedJson)) {
+          items = parsedJson.map((i: any) => ({
+            name: i.name || "Item",
+            quantity: i.quantity || 1,
+            unitPrice: i.effectivePrice || i.regularPrice || productMap.get((i.name || "").toLowerCase()) || 0,
+          }));
+        }
+      } catch {}
     }
 
-    const parsed = parseProductString(productStr);
-    const items: InvoiceLineItem[] = parsed.map((entry) => ({
-      name: entry.name,
-      quantity: entry.quantity,
-      unitPrice: productMap.get(entry.name.toLowerCase()) ?? 0,
-    }));
+    if (items.length === 0) {
+      const parsed = parseProductString(productStr);
+      items = parsed.map((entry) => ({
+        name: entry.name,
+        quantity: entry.quantity,
+        unitPrice: productMap.get(entry.name.toLowerCase()) ?? 0,
+      }));
+    }
 
     const pdfBuffer = await generateInvoicePdf({
       orderId,
