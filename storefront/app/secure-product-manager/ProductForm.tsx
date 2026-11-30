@@ -18,37 +18,8 @@ interface ProductFormProps {
   isEdit?: boolean
 }
 
-const DEFAULT_CATEGORIES = [
-  "Home Storage & Organization",
-  "Cleaning & Utility",
-  "Bathroom Accessories",
-  "Automotive Accessories",
-]
-
 export default function ProductForm({ initialData, isEdit = false }: ProductFormProps) {
   const router = useRouter()
-  const [categoriesList, setCategoriesList] = useState<string[]>(() => {
-    const initialCat = initialData?.category?.trim()
-    if (initialCat && !DEFAULT_CATEGORIES.includes(initialCat)) {
-      return [initialCat, ...DEFAULT_CATEGORIES]
-    }
-    return DEFAULT_CATEGORIES
-  })
-
-  useEffect(() => {
-    fetch("/api/categories")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && Array.isArray(data.categories) && data.categories.length > 0) {
-          const names: string[] = data.categories.map((c: any) => c.name).filter(Boolean)
-          setCategoriesList((prev) => {
-            const set = new Set([...names, ...prev])
-            return Array.from(set)
-          })
-        }
-      })
-      .catch(() => {})
-  }, [])
 
   // Form State
   const [productId, setProductId] = useState(
@@ -57,8 +28,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   const [productName, setProductName] = useState(initialData?.productName || initialData?.name || "")
   const [slug, setSlug] = useState(initialData?.slug || initialData?.handle || "")
   const [sku, setSku] = useState(initialData?.sku || initialData?.partNumber || "")
-  const [category, setCategory] = useState(initialData?.category || DEFAULT_CATEGORIES[0])
-  const [customCategory, setCustomCategory] = useState("")
+  const [category] = useState(initialData?.category || "General")
   const [shortDescription, setShortDescription] = useState(initialData?.shortDescription || "")
   const [description, setDescription] = useState(initialData?.description || "")
   const [price, setPrice] = useState(
@@ -657,7 +627,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
 
     try {
       const primaryItem = images.find((i) => i.isPrimary) || images[0]
-      const finalCategory = customCategory.trim() || category
+      const finalCategory = (initialData?.category || category || "General").trim()
 
       const payload = {
         productId: productId.trim(),
@@ -845,43 +815,15 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                 </div>
               </div>
 
-              <div className="pm-2col">
-                <div className="pm-field-group">
-                  <label className="pm-label">Model Name / Number</label>
-                  <input
-                    type="text"
-                    className="pm-input"
-                    placeholder="CLS-CAB-004"
-                    value={sku}
-                    onChange={(e) => setSku(e.target.value)}
-                  />
-                </div>
-
-                <div className="pm-field-group">
-                  <label className="pm-label">Category</label>
-                  <select
-                    className="pm-select"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                  >
-                    {categoriesList.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                    <option value="Custom">+ Custom Category</option>
-                  </select>
-                  {category === "Custom" && (
-                    <input
-                      type="text"
-                      className="pm-input"
-                      placeholder="Type custom category name…"
-                      style={{ marginTop: 8 }}
-                      value={customCategory}
-                      onChange={(e) => setCustomCategory(e.target.value)}
-                    />
-                  )}
-                </div>
+              <div className="pm-field-group">
+                <label className="pm-label">Model Name / Number</label>
+                <input
+                  type="text"
+                  className="pm-input"
+                  placeholder="CLS-CAB-004"
+                  value={sku}
+                  onChange={(e) => setSku(e.target.value)}
+                />
               </div>
 
               <div className="pm-field-group">

@@ -16,13 +16,6 @@ interface DashboardClientProps {
   initialProducts: Product[]
 }
 
-const DEFAULT_CATEGORIES = [
-  "Home Storage & Organization",
-  "Cleaning & Utility",
-  "Bathroom Accessories",
-  "Automotive Accessories",
-]
-
 export default function DashboardClient({
   initialMetrics,
   initialProducts,
@@ -30,20 +23,9 @@ export default function DashboardClient({
   const [products, setProducts] = useState<Product[]>(initialProducts)
   const [metrics, setMetrics] = useState(initialMetrics)
   const [searchTerm, setSearchTerm] = useState("")
-  const [selectedCategory, setSelectedCategory] = useState("All")
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [showConfirmModal, setShowConfirmModal] = useState<string | null>(null)
   const [actionSuccess, setActionSuccess] = useState("")
-
-  // Distinct categories
-  const categories = useMemo(() => {
-    const set = new Set<string>()
-    DEFAULT_CATEGORIES.forEach((c) => set.add(c))
-    products.forEach((p) => {
-      if (p.category) set.add(p.category)
-    })
-    return ["All", ...Array.from(set).sort()]
-  }, [products])
 
   // Filtered products
   const filteredProducts = useMemo(() => {
@@ -54,13 +36,9 @@ export default function DashboardClient({
         p.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (p.sku && p.sku.toLowerCase().includes(searchTerm.toLowerCase()))
 
-      const matchesCat =
-        selectedCategory === "All" ||
-        p.category.toLowerCase() === selectedCategory.toLowerCase()
-
-      return matchesSearch && matchesCat
+      return matchesSearch
     })
-  }, [products, searchTerm, selectedCategory])
+  }, [products, searchTerm])
 
   const handleDelete = async (productId: string, hard = false) => {
     setDeletingId(productId)
@@ -198,12 +176,12 @@ export default function DashboardClient({
         </div>
       </div>
 
-      {/* ── Filters & Search Bar ── */}
+      {/* ── Search Bar ── */}
       <div
         className="pm-card"
         style={{ padding: "16px 20px", marginBottom: 24, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}
       >
-        <div style={{ flex: "1 1 220px", minWidth: 0, position: "relative" }}>
+        <div style={{ flex: "1 1 300px", minWidth: 0, position: "relative" }}>
           <input
             type="text"
             className="pm-input"
@@ -225,20 +203,6 @@ export default function DashboardClient({
             <line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg>
         </div>
-
-        <div style={{ flex: "0 1 220px", minWidth: 0, width: "100%", maxWidth: 260 }}>
-          <select
-            className="pm-select"
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-          >
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                Category: {c}
-              </option>
-            ))}
-          </select>
-        </div>
       </div>
 
       {/* ── Product Table ── */}
@@ -251,7 +215,7 @@ export default function DashboardClient({
             <p style={{ fontSize: 14, color: "#6B7280", marginBottom: 20 }}>
               {products.length === 0
                 ? "Your product catalog is currently empty. Start by adding your first product."
-                : "No products match your current search or category filter criteria."}
+                : "No products match your current search criteria."}
             </p>
             <Link href="/secure-product-manager/products/add" className="pm-btn pm-btn-primary">
               + Add Product
@@ -265,7 +229,6 @@ export default function DashboardClient({
                 <tr>
                   <th style={{ width: 64 }}>Preview</th>
                   <th>Product</th>
-                  <th>Category</th>
                   <th>Pricing</th>
                   <th>Active Stock</th>
                   <th>Passive Stock</th>
@@ -323,10 +286,6 @@ export default function DashboardClient({
                           <span>ID: {p.id}</span>
                           {p.sku && <span>• SKU: {p.sku}</span>}
                         </div>
-                      </td>
-
-                      <td>
-                        <span style={{ fontSize: 13, color: "#374151" }}>{p.category}</span>
                       </td>
 
                       <td>
@@ -472,7 +431,7 @@ export default function DashboardClient({
                           {p.name}
                         </div>
                         <div style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }}>
-                          {p.category} {p.sku ? `• ${p.sku}` : ""}
+                          {p.sku ? `SKU: ${p.sku}` : `ID: ${p.id}`}
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
                           <span className={`pm-badge ${isInactive ? "pm-badge-inactive" : "pm-badge-active"}`}>

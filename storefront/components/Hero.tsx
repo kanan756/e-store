@@ -230,11 +230,8 @@ export default function Hero() {
                 position: "relative",
               }}
             >
-              {/* Product Category Tag */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
-                <span style={{ fontSize: "12px", fontWeight: 700, color: "#747474", textTransform: "uppercase", letterSpacing: "0.08em" }}>
-                  {current.category}
-                </span>
+              {/* Product Tag */}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", marginBottom: "16px" }}>
                 <span
                   style={{
                     background: "#F36B12",

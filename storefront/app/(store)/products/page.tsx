@@ -1,10 +1,10 @@
 import type { Metadata } from "next"
-import { getProducts, getCategories } from "@/lib/sheets"
+import { getProducts } from "@/lib/sheets"
 import ProductCatalog from "@/components/ProductCatalog"
 
 export const metadata: Metadata = {
-  title: "Products & Collections | CLASPO — Smart Home Solutions",
-  description: "Browse our dynamic catalog of practical home solutions, kitchen essentials, space-saving storage, and everyday utilities.",
+  title: "Products | CLASPO — Smart Home Solutions",
+  description: "Browse our dynamic catalog of practical home solutions, space-saving storage, cleaning accessories, and everyday utilities.",
 }
 
 // Ensure dynamically fetched products from Google Sheets are always fresh
@@ -14,17 +14,13 @@ export const revalidate = 0
 export default async function ProductsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; q?: string }>
+  searchParams: Promise<{ q?: string }>
 }) {
   const resolved = await searchParams
-  const categoryParam = resolved?.category || "all"
   const queryParam = resolved?.q || ""
 
-  // Fetch all active products and categories directly from Google Sheets
-  const [products, categories] = await Promise.all([
-    getProducts().catch(() => []),
-    getCategories().catch(() => []),
-  ])
+  // Fetch all active products directly from Google Sheets
+  const products = await getProducts().catch(() => [])
 
   return (
     <div style={{ background: "var(--bg, #F9FAFB)", minHeight: "100vh" }}>
@@ -32,7 +28,7 @@ export default async function ProductsPage({
       <div style={{ paddingTop: 120 }}>
         <section className="inner-banner">
           <div className="W">
-            <div className="inner-banner__eyebrow">Product Collections</div>
+            <div className="inner-banner__eyebrow">Products</div>
             <h1 className="D2 inner-banner__h">Smart Home Essentials</h1>
             <p className="inner-banner__p">
               Explore our full range of practical home solutions, space-saving organizers, and everyday utilities &mdash; crafted for a smarter living experience.
@@ -41,12 +37,10 @@ export default async function ProductsPage({
         </section>
       </div>
 
-      {/* ── Dynamic Products Catalog & Category Filters ── */}
+      {/* ── Dynamic Products Catalog ── */}
       <section style={{ padding: "48px 0 80px" }}>
         <ProductCatalog
           initialProducts={products}
-          initialCategories={categories}
-          initialCategory={categoryParam}
           initialQuery={queryParam}
         />
       </section>

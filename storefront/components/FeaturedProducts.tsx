@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useMemo } from "react"
 import Link from "next/link"
 import ProductCard from "@/components/ProductCard"
 import type { Product } from "@/lib/sheets"
@@ -10,27 +10,15 @@ interface FeaturedProductsProps {
 }
 
 export default function FeaturedProducts({ products = [] }: FeaturedProductsProps) {
-  const [activeTab, setActiveTab] = useState("All")
-
-  const tabs = useMemo(() => {
-    const cats = Array.from(
-      new Set(products.map((p) => p.category?.trim()).filter((c): c is string => Boolean(c)))
-    )
-    return ["All", ...cats.slice(0, 6)]
-  }, [products])
-
   const displayList = useMemo(() => {
-    if (activeTab === "All") return products.slice(0, 8)
-    return products
-      .filter((p) => p.category?.trim().toLowerCase() === activeTab.toLowerCase())
-      .slice(0, 8)
-  }, [products, activeTab])
+    return products.slice(0, 8)
+  }, [products])
 
   return (
     <section style={{ background: "#FFFFFF", padding: "80px 0", borderBottom: "1px solid #E5E5E5" }}>
       <div style={{ maxWidth: 1360, margin: "0 auto", padding: "0 24px" }}>
         {/* Section Header */}
-        <div style={{ textAlign: "center", marginBottom: "36px" }}>
+        <div style={{ textAlign: "center", marginBottom: "44px" }}>
           <div
             style={{
               display: "inline-block",
@@ -63,57 +51,6 @@ export default function FeaturedProducts({ products = [] }: FeaturedProductsProp
           <p style={{ fontSize: "16px", color: "#747474", maxWidth: "560px", margin: "0 auto" }}>
             Explore practical everyday essentials selected to make life easier.
           </p>
-        </div>
-
-        {/* Filter Tabs */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexWrap: "wrap",
-            gap: 10,
-            marginBottom: 44,
-          }}
-        >
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab)}
-                style={{
-                  padding: "8px 18px",
-                  borderRadius: "6px",
-                  fontSize: 13.5,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  transition: "all 0.2s ease",
-                  border: isActive ? "1.5px solid #F36B12" : "1px solid #E5E5E5",
-                  background: isActive ? "#F36B12" : "#FFFFFF",
-                  color: isActive ? "#FFFFFF" : "#747474",
-                  boxShadow: isActive ? "0 2px 8px rgba(243, 107, 18, 0.3)" : "none",
-                }}
-                onMouseEnter={e => {
-                  if (!isActive) {
-                    e.currentTarget.style.borderColor = "#F36B12"
-                    e.currentTarget.style.color = "#F36B12"
-                    e.currentTarget.style.background = "#FFF0E5"
-                  }
-                }}
-                onMouseLeave={e => {
-                  if (!isActive) {
-                    e.currentTarget.style.borderColor = "#E5E5E5"
-                    e.currentTarget.style.color = "#747474"
-                    e.currentTarget.style.background = "#FFFFFF"
-                  }
-                }}
-              >
-                {tab === "All" ? "All Products" : tab}
-              </button>
-            )
-          })}
         </div>
 
         {/* Product Grid */}

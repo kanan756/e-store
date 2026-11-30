@@ -21,6 +21,7 @@ import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { generateInvoiceToken } from "@/lib/invoice-token"
 import { getEffectivePricing } from "@/lib/pricing"
+import { isEligibleForFreeShipping } from "@/lib/shipping"
 import { stripEmoji } from "@/lib/sanitize"
 import {
   calculateDelhiveryShippingRate,
@@ -237,7 +238,8 @@ export async function POST(request: Request) {
     }
 
     const productSummary = productSummaryParts.join(", ").substring(0, 500)
-    const shippingAmount = shippingCalc.shippingCharge ?? 0
+    const isFree = isEligibleForFreeShipping(serverAmount)
+    const shippingAmount = isFree ? 0 : (shippingCalc.shippingCharge ?? 0)
     const totalAmountInr = serverAmount + shippingAmount
 
     if (
@@ -254,31 +256,36 @@ export async function POST(request: Request) {
       )
     }
 
+    const lineItems: any[] = [
+      {
+        price_data: {
+          currency: "inr",
+          product_data: {
+            name: "CLASPO Order",
+            description: productSummary,
+          },
+          unit_amount: Math.round(serverAmount * 100), // INR to paise
+        },
+        quantity: 1,
+      },
+    ]
+
+    if (shippingAmount > 0) {
+      lineItems.push({
+        price_data: {
+          currency: "inr",
+          product_data: {
+            name: "Shipping (Delhivery)",
+          },
+          unit_amount: Math.round(shippingAmount * 100), // INR to paise
+        },
+        quantity: 1,
+      })
+    }
+
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ["card"],
-      line_items: [
-        {
-          price_data: {
-            currency: "inr",
-            product_data: {
-              name: "CLASPO Order",
-              description: productSummary,
-            },
-            unit_amount: Math.round(serverAmount * 100), // INR to paise
-          },
-          quantity: 1,
-        },
-        {
-          price_data: {
-            currency: "inr",
-            product_data: {
-              name: "Shipping (Delhivery)",
-            },
-            unit_amount: Math.round(shippingAmount * 100), // INR to paise
-          },
-          quantity: 1,
-        },
-      ],
+      line_items: lineItems,
       mode: "payment",
       success_url: successUrl,
       cancel_url:  cancelUrl,
@@ -293,7 +300,7 @@ export async function POST(request: Request) {
         shippingCharge: shippingAmount.toString(),
         amount: totalAmountInr.toString(), // server-computed INR total, stored for reference only
         deliveryPincode,
-        shippingProvider: "Delhivery",
+        shippingProvider: isFree ? "Free Shipping" : "Delhivery",
         shipmentActualWeight: String(shippingCalc.actualWeightGrams || ""),
         shipmentChargeableWeight: String(shippingCalc.chargeableWeightGrams || ""),
         shipmentDimensions: shippingCalc.dimensions ? JSON.stringify(shippingCalc.dimensions) : "",

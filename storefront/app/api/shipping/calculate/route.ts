@@ -13,6 +13,8 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { getProducts } from "@/lib/sheets"
+import { getEffectivePricing } from "@/lib/pricing"
+import { isEligibleForFreeShipping } from "@/lib/shipping"
 import {
   calculateDelhiveryShippingRate,
   isValidPincode,
@@ -95,6 +97,15 @@ export async function POST(request: Request) {
       })
     }
 
+    // Calculate merchandise subtotal using server-side effective prices and quantities
+    let merchandiseSubtotal = 0
+    for (const item of resolvedItems) {
+      const { sellingPrice } = getEffectivePricing(item.product)
+      merchandiseSubtotal += sellingPrice * item.quantity
+    }
+
+    const freeShipping = isEligibleForFreeShipping(merchandiseSubtotal)
+
     // Calculate shipping rate using Delhivery shipping service
     const rateResult = await calculateDelhiveryShippingRate({
       destinationPincode: pincode,
@@ -115,9 +126,14 @@ export async function POST(request: Request) {
       )
     }
 
+    const finalShippingCharge = freeShipping ? 0 : (rateResult.shippingCharge ?? 0)
+
     return NextResponse.json({
       success: true,
-      shippingCharge: rateResult.shippingCharge,
+      shippingCharge: finalShippingCharge,
+      originalShippingCharge: rateResult.shippingCharge,
+      isFreeShipping: freeShipping,
+      merchandiseSubtotal,
       currency: rateResult.currency || "INR",
       shippingProvider: rateResult.shippingProvider,
       chargeableWeightGrams: rateResult.chargeableWeightGrams,

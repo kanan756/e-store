@@ -3,109 +3,45 @@
 import { useState, useMemo, useEffect } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import type { Product } from "@/lib/sheets"
-import type { Category } from "@/lib/categories"
 import ProductCard from "./ProductCard"
 
 interface ProductCatalogProps {
   initialProducts: Product[]
-  initialCategories?: Category[] | string[]
-  initialCategory?: string
   initialQuery?: string
 }
 
-const DEFAULT_CATEGORIES = [
-  "Home Storage & Organization",
-  "Cleaning & Utility",
-  "Bathroom Accessories",
-  "Automotive Accessories",
-]
-
 export default function ProductCatalog({
   initialProducts,
-  initialCategories,
-  initialCategory = "all",
   initialQuery = "",
 }: ProductCatalogProps) {
   const searchParams = useSearchParams()
   const router = useRouter()
 
-  const urlCategory = searchParams.get("category") || initialCategory || "all"
   const urlQuery = searchParams.get("q") || initialQuery || ""
 
-  const [selectedCategory, setSelectedCategory] = useState<string>(urlCategory)
   const [searchQuery, setSearchQuery] = useState<string>(urlQuery)
   const [sortBy, setSortBy] = useState<string>("default")
 
-  // Sync state if URL changes
+  // Sync state if URL search query changes
   useEffect(() => {
-    if (searchParams.get("category")) {
-      setSelectedCategory(searchParams.get("category")!)
-    }
     if (searchParams.get("q") !== null) {
       setSearchQuery(searchParams.get("q") || "")
     }
   }, [searchParams])
 
-  // Extract all categories dynamically from Google Sheets categories / active products
-  const categoriesList = useMemo(() => {
-    const combined = new Set<string>(["All Products"])
-
-    // Add categories from Google Sheets
-    if (initialCategories && initialCategories.length > 0) {
-      initialCategories.forEach((cat) => {
-        const name = typeof cat === "string" ? cat : cat.name
-        if (name && name.trim()) combined.add(name.trim())
-      })
-    }
-
-    // Add any categories from products
-    initialProducts.forEach((p) => {
-      if (p.category && p.category.trim()) {
-        combined.add(p.category.trim())
-      }
-    })
-
-    // If still only "All Products", fallback to default categories
-    if (combined.size === 1) {
-      DEFAULT_CATEGORIES.forEach((c) => combined.add(c))
-    }
-
-    return Array.from(combined)
-  }, [initialProducts, initialCategories])
-
-  // Count items per category
-  const categoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { "All Products": initialProducts.length }
-    initialProducts.forEach((p) => {
-      const cat = p.category ? p.category.trim() : "General"
-      counts[cat] = (counts[cat] || 0) + 1
-    })
-    return counts
-  }, [initialProducts])
-
   // Filter & sort products
   const filteredProducts = useMemo(() => {
     return initialProducts
       .filter((p) => {
-        // Category filter
-        if (selectedCategory && selectedCategory.toLowerCase() !== "all" && selectedCategory !== "All Products") {
-          const pCat = (p.category || "").trim().toLowerCase()
-          const selCat = selectedCategory.trim().toLowerCase()
-          if (pCat !== selCat) {
-            return false
-          }
-        }
-
         // Search query filter
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase().trim()
           const nameMatch = p.name ? p.name.toLowerCase().includes(q) : false
-          const catMatch = p.category ? p.category.toLowerCase().includes(q) : false
           const descMatch = p.description ? p.description.toLowerCase().includes(q) : false
           const shortDescMatch = p.shortDescription ? p.shortDescription.toLowerCase().includes(q) : false
           const skuMatch = p.sku ? p.sku.toLowerCase().includes(q) : false
 
-          if (!nameMatch && !catMatch && !descMatch && !shortDescMatch && !skuMatch) {
+          if (!nameMatch && !descMatch && !shortDescMatch && !skuMatch) {
             return false
           }
         }
@@ -122,22 +58,9 @@ export default function ProductCatalog({
         if (sortBy === "name-desc") return (b.name || "").localeCompare(a.name || "")
         return 0
       })
-  }, [initialProducts, selectedCategory, searchQuery, sortBy])
-
-  const handleCategorySelect = (category: string) => {
-    setSelectedCategory(category)
-    const params = new URLSearchParams(window.location.search)
-    if (category === "All Products" || category === "all") {
-      params.delete("category")
-    } else {
-      params.set("category", category)
-    }
-    const newQs = params.toString()
-    router.replace(`/products${newQs ? `?${newQs}` : ""}`, { scroll: false })
-  }
+  }, [initialProducts, searchQuery, sortBy])
 
   const handleResetFilters = () => {
-    setSelectedCategory("All Products")
     setSearchQuery("")
     setSortBy("default")
     router.replace("/products", { scroll: false })
@@ -145,84 +68,6 @@ export default function ProductCatalog({
 
   return (
     <div style={{ width: "100%", maxWidth: 1360, margin: "0 auto", padding: "0 20px" }}>
-      {/* ── Category Tabs Bar ── */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          overflowX: "auto",
-          paddingBottom: 16,
-          marginBottom: 32,
-          scrollbarWidth: "thin",
-          msOverflowStyle: "none",
-          WebkitOverflowScrolling: "touch",
-        }}
-      >
-        {categoriesList.map((cat) => {
-          const isActive =
-            (selectedCategory === "all" || selectedCategory === "All Products")
-              ? cat === "All Products"
-              : selectedCategory.toLowerCase() === cat.toLowerCase()
-          const count = categoryCounts[cat] ?? 0
-
-          return (
-            <button
-              key={cat}
-              onClick={() => handleCategorySelect(cat)}
-              type="button"
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 8,
-                padding: "10px 20px",
-                borderRadius: 9999,
-                fontSize: 14,
-                fontWeight: isActive ? 700 : 500,
-                color: isActive ? "#FFFFFF" : "#4B5563",
-                background: isActive ? "#F36B12" : "#FFFFFF",
-                border: isActive ? "1px solid #F36B12" : "1px solid #E5E7EB",
-                boxShadow: isActive
-                  ? "0 4px 12px rgba(243, 107, 18, 0.28)"
-                  : "0 1px 3px rgba(0, 0, 0, 0.05)",
-                whiteSpace: "nowrap",
-                cursor: "pointer",
-                transition: "all 0.2s cubic-bezier(0.16, 1, 0.3, 1)",
-                flexShrink: 0,
-              }}
-              onMouseEnter={(e) => {
-                if (!isActive) {
-                  e.currentTarget.style.borderColor = "#F36B12"
-                  e.currentTarget.style.color = "#F36B12"
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (!isActive) {
-                  e.currentTarget.style.borderColor = "#E5E7EB"
-                  e.currentTarget.style.color = "#4B5563"
-                }
-              }}
-            >
-              <span>{cat}</span>
-              {count > 0 && (
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    padding: "2px 7px",
-                    borderRadius: 9999,
-                    background: isActive ? "rgba(255, 255, 255, 0.25)" : "#F3F4F6",
-                    color: isActive ? "#FFFFFF" : "#6B7280",
-                  }}
-                >
-                  {count}
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
-
       {/* ── Search & Filter Controls ── */}
       <div
         style={{
@@ -394,7 +239,7 @@ export default function ProductCatalog({
           <p style={{ fontSize: 14.5, color: "#6B7280", lineHeight: 1.6, marginBottom: 24 }}>
             {initialProducts.length === 0
               ? "Our product catalog is currently being updated through the Product Management Portal. New smart home arrivals will appear automatically here once uploaded."
-              : `We couldn't find any products matching your current filters ${searchQuery ? `for "${searchQuery}"` : ""}. Try resetting your search or choosing another category.`}
+              : `We couldn't find any products matching your search ${searchQuery ? `for "${searchQuery}"` : ""}. Try resetting your search.`}
           </p>
 
           <button

@@ -481,7 +481,11 @@ export default function CartClient() {
                     <span style={{ color: "var(--text2)", fontStyle: "italic" }}>Calculating shipping…</span>
                   ) : shippingCharge !== null ? (
                     <div>
-                      <span style={{ fontWeight: 700, color: "var(--text)" }}>{formatPrice(shippingCharge)}</span>
+                      {shippingCharge === 0 ? (
+                        <span style={{ fontWeight: 700, color: "#16a34a" }}>Free Shipping</span>
+                      ) : (
+                        <span style={{ fontWeight: 700, color: "var(--text)" }}>{formatPrice(shippingCharge)}</span>
+                      )}
                       {shippingDetails?.chargeableWeightGrams && (
                         <div style={{ fontSize: 10.5, color: "var(--text2)", marginTop: 2 }}>
                           Chargeable: {(shippingDetails.chargeableWeightGrams / 1000).toFixed(2)} kg

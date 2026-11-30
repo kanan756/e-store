@@ -335,20 +335,8 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
 
       {/* ── Content Body ── */}
       <div style={{ padding: "18px 18px 20px", display: "flex", flexDirection: "column", flex: 1 }}>
-        {/* Category & Rating */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-          <span
-            style={{
-              fontSize: "11px",
-              fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: "0.06em",
-              color: "#747474",
-            }}
-          >
-            {product.category || "Home Solution"}
-          </span>
-
+        {/* Rating */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", marginBottom: 6 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
             {reviewCount > 0 ? (
               <>

@@ -452,8 +452,6 @@ export default function ProductDetailClient({ product }: { product: Product }) {
               Products
             </Link>
             <span>/</span>
-            <span>{product.category || "Product"}</span>
-            <span>/</span>
             <span style={{ color: "#17191C", fontWeight: 700 }}>{product.name}</span>
           </div>
         </div>
@@ -630,14 +628,13 @@ export default function ProductDetailClient({ product }: { product: Product }) {
 
             {/* Right: Product Information Only (Order summary is in bottom sticky panel) */}
             <div className="pd-overview-info">
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-                <span className="lbl" style={{ margin: 0 }}>{product.category || "Product"}</span>
-                {product.partNumber && (
+              {product.partNumber && (
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
                   <span style={{ fontFamily: "monospace", fontSize: 12, color: "#747474", background: "#F5F5F5", padding: "3px 8px", borderRadius: 4 }}>
                     SKU: {product.partNumber}
                   </span>
-                )}
-              </div>
+                </div>
+              )}
 
               <h1 className="D3" style={{ fontSize: "clamp(26px, 3.4vw, 42px)", color: "#17191C", margin: "0 0 14px", lineHeight: 1.15 }}>
                 {product.name}
