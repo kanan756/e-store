@@ -9,6 +9,7 @@ import { useCart } from "@/context/cart-context"
 import type { Product } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
 import BackButton from "@/components/BackButton"
+import ClaspoLoader from "@/components/ClaspoLoader"
 
 export default function WishlistClient({ products }: { products: Product[] }) {
   const router = useRouter()
@@ -36,13 +37,7 @@ export default function WishlistClient({ products }: { products: Product[] }) {
   }, [products, wishlist])
 
   if (status === "loading" || wishlistLoading) {
-    return (
-      <div style={{ minHeight: "70vh", paddingTop: 140, paddingBottom: 80, textAlign: "center" }}>
-        <div className="W">
-          <p style={{ color: "#747474", fontSize: 16 }}>Loading your wishlist…</p>
-        </div>
-      </div>
-    )
+    return <ClaspoLoader fullScreen message="Loading your wishlist…" />
   }
 
   if (status === "unauthenticated") {

@@ -9,6 +9,7 @@ import { formatPrice } from "@/lib/format"
 import { useWishlist } from "@/context/wishlist-context"
 import { useCart } from "@/context/cart-context"
 import BackButton from "@/components/BackButton"
+import ClaspoLoader from "@/components/ClaspoLoader"
 
 interface OrderItem {
   orderId: string
@@ -161,11 +162,7 @@ export default function AccountClient() {
   }
 
   if (status === "loading" || status === "unauthenticated") {
-    return (
-      <div style={{ minHeight: "80vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ color: "#747474", fontSize: 16 }}>Loading your account…</div>
-      </div>
-    )
+    return <ClaspoLoader fullScreen message="Loading your account…" />
   }
 
   return (
@@ -578,7 +575,9 @@ export default function AccountClient() {
                 </p>
 
                 {ordersLoading ? (
-                  <div style={{ textAlign: "center", padding: "40px", color: "#747474" }}>Loading your orders…</div>
+                  <div style={{ textAlign: "center", padding: "40px 0" }}>
+                    <ClaspoLoader size={180} message="Loading your orders…" />
+                  </div>
                 ) : orders.length === 0 ? (
                   <div style={{ textAlign: "center", padding: "48px 0" }}>
                     <div style={{ fontSize: 40, marginBottom: 12 }}>🛍️</div>

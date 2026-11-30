@@ -12,6 +12,7 @@ import { useSession } from "next-auth/react"
 import { useCart } from "@/context/cart-context"
 import { formatPrice } from "@/lib/format"
 import BackButton from "@/components/BackButton"
+import ClaspoLoader from "@/components/ClaspoLoader"
 
 function ArrowIcon() {
   return (
@@ -156,13 +157,7 @@ export default function CartClient() {
   }, [status, router, syncCart])
 
   if (status === "loading" || loading) {
-    return (
-      <div className="cart-page" style={{ padding: "100px 0", textAlign: "center" }}>
-        <div className="W">
-          <p style={{ color: "#747474", fontSize: 16 }}>Loading your cart…</p>
-        </div>
-      </div>
-    )
+    return <ClaspoLoader fullScreen message="Loading your cart…" />
   }
 
   if (status === "unauthenticated") {

@@ -21,6 +21,7 @@ import { useCart } from "@/context/cart-context"
 import { formatPrice } from "@/lib/format"
 import Script from "next/script"
 import BackButton from "@/components/BackButton"
+import ClaspoLoader from "@/components/ClaspoLoader"
 
 declare global {
   interface Window {
@@ -313,13 +314,7 @@ export default function CheckoutClient() {
   )
 
   if (status === "loading") {
-    return (
-      <div className="checkout-page" style={{ padding: "100px 0", textAlign: "center" }}>
-        <div className="W">
-          <p style={{ color: "var(--text2)", fontSize: 16 }}>Loading checkout...</p>
-        </div>
-      </div>
-    )
+    return <ClaspoLoader fullScreen message="Loading checkout…" />
   }
 
   if (status === "unauthenticated") {

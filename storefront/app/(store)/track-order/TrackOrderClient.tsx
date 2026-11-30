@@ -5,6 +5,7 @@ import { customerSignOut } from "@/lib/logout"
 import { useEffect, useState } from "react"
 import type { Order, OrderStatusHistoryItem } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
+import ClaspoLoader from "@/components/ClaspoLoader"
 
 // Types for Customer Order display
 interface EnrichedCustomerOrder extends Order {
@@ -567,8 +568,8 @@ export default function TrackOrderClient() {
         </div>
 
         {status === "loading" && (
-          <div style={{ textAlign: "center", padding: 60, color: "#6B7280" }}>
-            Loading your profile…
+          <div style={{ padding: "40px 0", textAlign: "center" }}>
+            <ClaspoLoader size={180} message="Loading your profile…" />
           </div>
         )}
 
@@ -694,8 +695,8 @@ export default function TrackOrderClient() {
             </div>
 
             {loading && (
-              <div style={{ textAlign: "center", padding: 40, color: "#6B7280" }}>
-                Loading your orders…
+              <div style={{ padding: "40px 0", textAlign: "center" }}>
+                <ClaspoLoader size={180} message="Loading your orders…" />
               </div>
             )}
 
