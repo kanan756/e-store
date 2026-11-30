@@ -302,22 +302,54 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           : quantity
       return [...prev, { ...product, quantity: initialQty }]
     })
-  }, [])
+
+    // Log important business activity to server / Google Sheets when authenticated
+    if (status === "authenticated") {
+      fetch("/api/activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          activityType: "CART_ADD",
+          description: `Added ${product.name} (Qty: ${quantity}) to cart`,
+          productId: product.productId || product.id,
+          productName: product.name,
+        }),
+      }).catch(() => {})
+    }
+  }, [status])
 
   const removeItem = useCallback((id: string, colorName?: string | null) => {
     const targetColorKey = normalizeColorKey(colorName)
+    let removedItemName = ""
     setItems((prev) =>
       prev.filter((i) => {
         const matchesId = i.id === id || i.productId === id
         if (!matchesId) return true
         if (colorName !== undefined) {
-          return normalizeColorKey(i.selectedColor?.name) !== targetColorKey
+          const matchColor = normalizeColorKey(i.selectedColor?.name) === targetColorKey
+          if (matchColor) removedItemName = i.name
+          return !matchColor
         }
+        removedItemName = i.name
         return false
       })
     )
     setPriceChanges((prev) => prev.filter((c) => c.id !== id && c.productId !== id))
-  }, [])
+
+    // Log important business activity to server / Google Sheets when authenticated
+    if (status === "authenticated") {
+      fetch("/api/activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          activityType: "CART_REMOVE",
+          description: `Removed ${removedItemName || id} from cart`,
+          productId: id,
+          productName: removedItemName,
+        }),
+      }).catch(() => {})
+    }
+  }, [status])
 
   const updateQuantity = useCallback((id: string, quantity: number, colorName?: string | null) => {
     const targetColorKey = normalizeColorKey(colorName)

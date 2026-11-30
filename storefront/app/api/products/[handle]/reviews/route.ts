@@ -7,6 +7,7 @@ import {
   getProductByHandle,
   getOrdersByEmail,
   updateProductById,
+  logUserActivity,
   type Order,
   type Product,
   type ProductReviewItem,
@@ -161,6 +162,15 @@ export async function POST(
 
     if (!updatedProduct) {
       return NextResponse.json({ error: "Failed to save review" }, { status: 500 })
+    }
+
+    const customerUserId = (session.user as any)?.id
+    if (customerUserId) {
+      await logUserActivity(
+        customerUserId,
+        "REVIEW_SUBMITTED",
+        `Submitted ${parsed.data.rating}★ review for ${product.name} (Title: "${parsed.data.title}")`
+      ).catch(() => {})
     }
 
     revalidatePath(`/products/${product.handle}`)

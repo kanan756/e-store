@@ -1,6 +1,7 @@
 "use client"
 
-import { useSession, signOut } from "next-auth/react"
+import { useSession } from "next-auth/react"
+import { customerSignOut } from "@/lib/logout"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import Link from "next/link"
@@ -235,7 +236,12 @@ export default function AccountClient() {
 
           <div style={{ display: "flex", gap: 12 }}>
             <button
-              onClick={() => signOut({ callbackUrl: "/login" })}
+              onClick={() =>
+                customerSignOut({
+                  userId: (session?.user as any)?.id || session?.user?.email?.toLowerCase(),
+                  callbackUrl: "/login",
+                })
+              }
               style={{
                 padding: "10px 20px",
                 background: "#FFFFFF",
@@ -409,7 +415,12 @@ export default function AccountClient() {
             )}
 
             <button
-              onClick={() => signOut({ callbackUrl: "/login" })}
+              onClick={() =>
+                customerSignOut({
+                  userId: (session?.user as any)?.id || session?.user?.email?.toLowerCase(),
+                  callbackUrl: "/login",
+                })
+              }
               style={{
                 width: "100%",
                 textAlign: "left",

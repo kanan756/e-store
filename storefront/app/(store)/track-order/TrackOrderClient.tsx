@@ -1,6 +1,7 @@
 "use client"
 
-import { useSession, signIn, signOut } from "next-auth/react"
+import { useSession, signIn } from "next-auth/react"
+import { customerSignOut } from "@/lib/logout"
 import { useEffect, useState } from "react"
 import type { Order, OrderStatusHistoryItem } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
@@ -672,7 +673,12 @@ export default function TrackOrderClient() {
               </div>
               <button
                 type="button"
-                onClick={() => signOut()}
+                onClick={() =>
+                  customerSignOut({
+                    userId: (session.user as any)?.id || session.user?.email?.toLowerCase(),
+                    callbackUrl: "/login",
+                  })
+                }
                 style={{
                   padding: "6px 12px",
                   background: "transparent",

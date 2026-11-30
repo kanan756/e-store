@@ -4,7 +4,8 @@ import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
-import { useSession, signOut } from "next-auth/react"
+import { useSession } from "next-auth/react"
+import { customerSignOut } from "@/lib/logout"
 import { useCart } from "@/context/cart-context"
 import { useWishlist } from "@/context/wishlist-context"
 
@@ -472,7 +473,10 @@ export default function Header() {
                     type="button"
                     onClick={() => {
                       setUserMenuOpen(false)
-                      signOut({ callbackUrl: "/login" })
+                      void customerSignOut({
+                        userId: (session?.user as any)?.id || session?.user?.email?.toLowerCase(),
+                        callbackUrl: "/login",
+                      })
                     }}
                     style={{
                       width: "100%",
@@ -738,7 +742,10 @@ export default function Header() {
                       type="button"
                       onClick={() => {
                         setMenuOpen(false)
-                        signOut({ callbackUrl: "/login" })
+                        void customerSignOut({
+                          userId: (session?.user as any)?.id || session?.user?.email?.toLowerCase(),
+                          callbackUrl: "/login",
+                        })
                       }}
                       style={{ padding: "10px 12px", borderRadius: 6, textDecoration: "none", color: "#ef4444", fontWeight: 600, fontSize: "15px", background: "transparent", border: "none", textAlign: "left", cursor: "pointer" }}
                     >

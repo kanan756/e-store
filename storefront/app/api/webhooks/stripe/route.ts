@@ -8,6 +8,7 @@ import {
   getProducts,
   restoreStockForOrder,
   updateOrderStatusByPaymentId,
+  logUserActivity,
   type StockOrderLineInput,
 } from "@/lib/sheets"
 import { getEffectivePricing } from "@/lib/pricing"
@@ -232,6 +233,14 @@ export async function POST(request: Request) {
         console.error("Failed to send confirmation email:", emailErr)
       }
 
+      if (userId) {
+        await logUserActivity(
+          userId,
+          "PAYMENT_SUCCESS",
+          `Payment successful for order ${orderId} (Amount: ₹${confirmedAmount})`
+        ).catch(() => {})
+      }
+
       console.log(`Successfully processed order ${orderId} and deducted stock for payment ${paymentIntentId}`)
     } else if (event.type === "charge.refunded") {
       const charge = event.data.object as Stripe.Charge
@@ -283,6 +292,13 @@ export async function POST(request: Request) {
 
       if (failedPaymentId) {
         const existingOrder = await getOrderByPaymentId(failedPaymentId)
+        if (existingOrder?.userId) {
+          await logUserActivity(
+            existingOrder.userId,
+            "PAYMENT_FAILED",
+            `Payment failed for order ${existingOrder.orderNumber || existingOrder.orderId}`
+          ).catch(() => {})
+        }
         await restoreStockForOrder({
           eventId: event.id,
           orderId: existingOrder?.orderId,

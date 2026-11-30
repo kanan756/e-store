@@ -682,8 +682,10 @@ export async function ensureAllSheetsInitialized(): Promise<void> {
 const LOCAL_USERS_FILE = path.join(process.cwd(), ".users_store.json")
 const LOCAL_ORDERS_FILE = path.join(process.cwd(), ".orders_store.json")
 const LOCAL_ORDER_HISTORY_FILE = path.join(process.cwd(), ".order_history_store.json")
-const LOCAL_ACTIVITY_FILE = path.join(process.cwd(), ".activity_store.json")
 const LOCAL_RESET_FILE = path.join(process.cwd(), ".reset_store.json")
+
+// In-memory fallback for user activity when Google Sheets is offline (never write to disk/JSON file)
+const inMemoryActivities: UserActivityRecord[] = []
 
 function loadLocalFile<T>(filePath: string): T[] {
   try {
@@ -885,12 +887,39 @@ export const appendCustomer = appendUser
 export const updateCustomer = updateUser
 
 // ── User Activity Logging ─────────────────────────────────────────────────────
+// Recent activity cache for in-memory deduplication (5-second window)
+const recentActivityHashes = new Map<string, number>()
+
 export async function logUserActivity(
   userId: string,
   activityType: string,
   description: string
 ): Promise<UserActivityRecord> {
-  const activityId = `act_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`
+  // Idempotency / deduplication check
+  const nowMs = Date.now()
+  const dedupKey = `${userId}:${activityType}:${description}`
+  const lastLogged = recentActivityHashes.get(dedupKey)
+  if (lastLogged && nowMs - lastLogged < 2000) {
+    // Return early if identical event logged within 2 seconds
+    return {
+      activityId: `act_dedup_${nowMs}`,
+      userId,
+      activityType,
+      description,
+      createdAt: new Date(lastLogged).toISOString(),
+    }
+  }
+  recentActivityHashes.set(dedupKey, nowMs)
+  // Prune dedup cache periodically
+  if (recentActivityHashes.size > 200) {
+    for (const [key, timestamp] of recentActivityHashes.entries()) {
+      if (nowMs - timestamp > 10_000) {
+        recentActivityHashes.delete(key)
+      }
+    }
+  }
+
+  const activityId = `act_${nowMs}_${Math.random().toString(36).substring(2, 7)}`
   const createdAt = new Date().toISOString()
   const record: UserActivityRecord = {
     activityId,
@@ -900,9 +929,11 @@ export async function logUserActivity(
     createdAt,
   }
 
-  const localList = loadLocalFile<UserActivityRecord>(LOCAL_ACTIVITY_FILE)
-  localList.push(record)
-  saveLocalFile(LOCAL_ACTIVITY_FILE, localList)
+  // Store in memory (ring buffer, capped at 200 items, NEVER on disk/JSON)
+  inMemoryActivities.push(record)
+  if (inMemoryActivities.length > 200) {
+    inMemoryActivities.shift()
+  }
 
   if (isSheetsConfigured()) {
     try {
@@ -928,11 +959,9 @@ export async function logUserActivity(
 }
 
 export async function getUserActivities(userId: string): Promise<UserActivityRecord[]> {
-  const localList = loadLocalFile<UserActivityRecord>(LOCAL_ACTIVITY_FILE).filter(
-    (a) => a.userId === userId
-  )
+  const fallbackList = inMemoryActivities.filter((a) => a.userId === userId)
   if (!isSheetsConfigured()) {
-    return localList
+    return fallbackList
   }
 
   try {
@@ -959,7 +988,7 @@ export async function getUserActivities(userId: string): Promise<UserActivityRec
       .filter((a) => a.userId === userId)
   } catch (err) {
     console.error("Error fetching user activities:", err)
-    return localList
+    return fallbackList
   }
 }
 
@@ -1341,6 +1370,18 @@ export async function transitionOrderStatus(params: {
     changedBy,
     remarks: remarks || (newStatus === "Rejected" ? rejectionReason : `Order moved to ${newStatus}`),
   })
+
+  // Log important business activity for customer
+  if (updatedOrderRecord?.userId) {
+    let actType = "ORDER_STATUS_CHANGED"
+    if (newStatus === "Delivered") actType = "ORDER_DELIVERED"
+    else if (newStatus === "Cancelled" || newStatus === "Rejected") actType = "ORDER_CANCELLED"
+    await logUserActivity(
+      updatedOrderRecord.userId,
+      actType,
+      `Order ${updatedOrderRecord.orderNumber || orderId} status updated to ${newStatus}`
+    ).catch(() => {})
+  }
 
   invalidateOrdersCache()
   return { success: true, order: updatedOrderRecord }

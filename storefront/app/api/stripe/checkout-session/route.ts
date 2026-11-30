@@ -27,6 +27,7 @@ import {
   calculateDelhiveryShippingRate,
   isValidPincode,
 } from "@/lib/delhivery"
+import { logUserActivity } from "@/lib/sheets"
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_placeholder", {
   apiVersion: "2025-01-27.acacia" as any,
@@ -309,6 +310,14 @@ export async function POST(request: Request) {
         phoneNumber: (phoneNumber || "").slice(0, 30),
       },
     })
+
+    if (verifiedUserId) {
+      await logUserActivity(
+        verifiedUserId,
+        "CHECKOUT_INITIATED",
+        `Checkout initiated for ${productSummary} (Total: ₹${totalAmountInr})`
+      ).catch(() => {})
+    }
 
     return NextResponse.json({
       url: session.url,

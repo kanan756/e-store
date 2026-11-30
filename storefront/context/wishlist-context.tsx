@@ -82,14 +82,29 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
 
   const toggleWishlist = useCallback(
     (id: string) => {
+      let isAdding = false
       setWishlist((prev) => {
         const exists = prev.includes(id)
+        isAdding = !exists
         const next = exists ? prev.filter((item) => item !== id) : [...prev, id]
         persist(next)
         return next
       })
+
+      // Log important business activity to server / Google Sheets when authenticated
+      if (status === "authenticated") {
+        fetch("/api/activity", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            activityType: isAdding ? "WISHLIST_ADD" : "WISHLIST_REMOVE",
+            description: `${isAdding ? "Added" : "Removed"} item (${id}) ${isAdding ? "to" : "from"} wishlist`,
+            productId: id,
+          }),
+        }).catch(() => {})
+      }
     },
-    [persist]
+    [persist, status]
   )
 
   const removeFromWishlist = useCallback(
@@ -99,8 +114,21 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
         persist(next)
         return next
       })
+
+      // Log important business activity to server / Google Sheets when authenticated
+      if (status === "authenticated") {
+        fetch("/api/activity", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            activityType: "WISHLIST_REMOVE",
+            description: `Removed item (${id}) from wishlist`,
+            productId: id,
+          }),
+        }).catch(() => {})
+      }
     },
-    [persist]
+    [persist, status]
   )
 
   const isInWishlist = useCallback(
