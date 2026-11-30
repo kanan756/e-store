@@ -20,6 +20,7 @@ import { z } from "zod"
 import { useCart } from "@/context/cart-context"
 import { formatPrice } from "@/lib/format"
 import Script from "next/script"
+import BackButton from "@/components/BackButton"
 
 declare global {
   interface Window {
@@ -338,6 +339,10 @@ export default function CheckoutClient() {
   return (
     <div className="checkout-page">
       <div className="W">
+        <div style={{ marginBottom: 20 }}>
+          <BackButton fallbackRoute="/cart" />
+        </div>
+
         <div style={{ marginBottom: 48 }}>
           <div className="lbl" style={{ marginBottom: 16 }}>SECURE CHECKOUT</div>
           <h1 className="D3">Complete Your Order</h1>

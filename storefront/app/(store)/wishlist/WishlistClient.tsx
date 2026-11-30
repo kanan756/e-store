@@ -8,6 +8,7 @@ import { useWishlist } from "@/context/wishlist-context"
 import { useCart } from "@/context/cart-context"
 import type { Product } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
+import BackButton from "@/components/BackButton"
 
 export default function WishlistClient({ products }: { products: Product[] }) {
   const router = useRouter()
@@ -71,8 +72,12 @@ export default function WishlistClient({ products }: { products: Product[] }) {
   }
 
   return (
-    <div style={{ minHeight: "80vh", background: "#FAFAFA", paddingTop: 130, paddingBottom: 80 }}>
+    <div style={{ minHeight: "80vh", background: "#FAFAFA", paddingTop: 120, paddingBottom: 80 }}>
       <div className="W">
+        <div style={{ marginBottom: 20 }}>
+          <BackButton fallbackRoute="/" />
+        </div>
+
         <div style={{ marginBottom: 36, display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 16 }}>
           <div>
             <div className="lbl" style={{ marginBottom: 10 }}>SAVED ITEMS</div>

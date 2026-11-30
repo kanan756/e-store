@@ -19,6 +19,7 @@ import { useSession } from "next-auth/react"
 import { useCart } from "@/context/cart-context"
 import type { Product, ProductReviewItem } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
+import BackButton from "@/components/BackButton"
 
 export interface UnifiedMediaItem {
   type: "image" | "video"
@@ -443,16 +444,19 @@ export default function ProductDetailClient({ product }: { product: Product }) {
 
   return (
     <>
-      <div className="pd-shell" style={{ background: "#FFFFFF" }}>
-      {/* ── Breadcrumb Bar ── */}
+      <div className="pd-shell" style={{ background: "#FFFFFF", paddingTop: 76 }}>
+      {/* ── Breadcrumb Bar & Back Navigation ── */}
       <div style={{ borderBottom: "1px solid #E5E5E5", background: "#FAFAFA", padding: "14px 0" }}>
-        <div className="W" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-          <div style={{ fontSize: 13, color: "#747474", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <Link href="/products" prefetch={false} style={{ color: "#303638", textDecoration: "none", fontWeight: 600 }}>
-              Products
-            </Link>
-            <span>/</span>
-            <span style={{ color: "#17191C", fontWeight: 700 }}>{product.name}</span>
+        <div className="W" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+            <BackButton fallbackRoute="/products" />
+            <div style={{ fontSize: 13, color: "#747474", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <Link href="/products" prefetch={false} style={{ color: "#303638", textDecoration: "none", fontWeight: 600 }}>
+                Products
+              </Link>
+              <span>/</span>
+              <span style={{ color: "#17191C", fontWeight: 700 }}>{product.name}</span>
+            </div>
           </div>
         </div>
       </div>

@@ -7,6 +7,7 @@ import Link from "next/link"
 import { formatPrice } from "@/lib/format"
 import { useWishlist } from "@/context/wishlist-context"
 import { useCart } from "@/context/cart-context"
+import BackButton from "@/components/BackButton"
 
 interface OrderItem {
   orderId: string
@@ -167,8 +168,12 @@ export default function AccountClient() {
   }
 
   return (
-    <div style={{ background: "#F5F5F5", minHeight: "100vh", paddingTop: 130, paddingBottom: 80 }}>
+    <div style={{ background: "#F5F5F5", minHeight: "100vh", paddingTop: 110, paddingBottom: 80 }}>
       <div className="W">
+        <div style={{ marginBottom: 20 }}>
+          <BackButton fallbackRoute="/" />
+        </div>
+
         {/* Account Header Banner */}
         <div
           style={{

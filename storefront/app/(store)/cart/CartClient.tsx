@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { useCart } from "@/context/cart-context"
 import { formatPrice } from "@/lib/format"
+import BackButton from "@/components/BackButton"
 
 function ArrowIcon() {
   return (
@@ -175,6 +176,10 @@ export default function CartClient() {
   return (
     <div className="cart-page">
       <div className="W">
+        <div style={{ marginBottom: 20 }}>
+          <BackButton fallbackRoute="/" />
+        </div>
+
         <div style={{ marginBottom: 36, display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
           <div>
             <div className="lbl" style={{ marginBottom: 12 }}>YOUR CART</div>
