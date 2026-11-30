@@ -1,0 +1,112 @@
+import { NextResponse } from "next/server"
+import { revalidatePath } from "next/cache"
+import crypto from "crypto"
+import {
+  appendOrder,
+  deductStockForOrder,
+  getOrderByPaymentId,
+  getProducts,
+  appendOrderStatusHistory,
+  logUserActivity,
+  type StockOrderLineInput,
+} from "@/lib/sheets"
+import { getEffectivePricing } from "@/lib/pricing"
+
+export async function POST(request: Request) {
+  try {
+    const rawBody = await request.text()
+    const signature = request.headers.get("x-razorpay-signature")
+
+    const webhookSecret =
+      process.env.RAZORPAY_WEBHOOK_SECRET ||
+      process.env.RAZORPAY_KEY_SECRET ||
+      ""
+
+    if (signature && webhookSecret) {
+      const expectedSignature = crypto
+        .createHmac("sha256", webhookSecret)
+        .update(rawBody)
+        .digest("hex")
+
+      if (expectedSignature !== signature) {
+        return NextResponse.json({ error: "Invalid webhook signature" }, { status: 400 })
+      }
+    }
+
+    const event = JSON.parse(rawBody)
+    const eventType = event.event
+
+    if (eventType === "payment.captured" || eventType === "order.paid") {
+      const payment = event.payload?.payment?.entity
+      if (!payment) {
+        return NextResponse.json({ received: true, message: "No payment payload" })
+      }
+
+      const paymentId = payment.id
+      const existing = await getOrderByPaymentId(paymentId)
+      if (existing) {
+        return NextResponse.json({ received: true, message: "Order already recorded" })
+      }
+
+      const notes = payment.notes || {}
+      const orderId = `ORD-${Date.now()}`
+      const amount = payment.amount ? payment.amount / 100 : 0
+      const customerEmail = payment.email || notes.email || ""
+      const customerName = notes.customerName || "Customer"
+
+      await appendOrder({
+        orderId,
+        userId: notes.userId || undefined,
+        customerName,
+        email: customerEmail,
+        phoneNumber: payment.contact || notes.phoneNumber || "",
+        shippingAddress: notes.shippingAddress || "",
+        items: notes.productSummary || "Razorpay Order",
+        product: notes.productSummary || "Razorpay Order",
+        subtotal: notes.subtotal ? Number(notes.subtotal) : amount,
+        shippingCharge: notes.shippingCharge ? Number(notes.shippingCharge) : 0,
+        totalAmount: amount,
+        amount,
+        paymentMethod: "Razorpay",
+        paymentStatus: "Paid",
+        orderStatus: "Pending",
+        paymentId,
+        deliveryPincode: notes.deliveryPincode || undefined,
+      })
+
+      await appendOrderStatusHistory({
+        historyId: `HST-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        orderId,
+        previousStatus: "Created",
+        newStatus: "Pending",
+        changedAt: new Date().toISOString(),
+        changedBy: customerEmail,
+        remarks: `Order recorded via Razorpay Webhook (${paymentId})`,
+      }).catch(() => {})
+
+      revalidatePath("/")
+      revalidatePath("/shop")
+      revalidatePath("/secure-product-manager/orders")
+
+      try {
+        const { sendOrderConfirmationEmail } = await import("@/lib/email")
+        await sendOrderConfirmationEmail({
+          to: customerEmail,
+          customerName,
+          orderId,
+          product: notes.productSummary || "Razorpay Order",
+          amount,
+        })
+      } catch (e) {
+        console.error("Webhook email notification error:", e)
+      }
+
+      return NextResponse.json({ received: true, orderId })
+    }
+
+    return NextResponse.json({ received: true })
+  } catch (err: any) {
+    console.error("Razorpay webhook processing error:", err)
+    return NextResponse.json({ error: err.message || "Webhook error" }, { status: 500 })
+  }
+}

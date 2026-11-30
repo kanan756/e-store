@@ -1,51 +1,28 @@
-/**
- * @file app/api/stripe/checkout-session/route.ts
- * @description Creates a Stripe Checkout session for a cart of items.
- *
- *   Security:
- *     - Accepts an `items` array (handle + quantity) instead of a raw amount.
- *       Prices are resolved server-side from the Google Sheets product catalogue
- *       so the client cannot tamper with prices by modifying localStorage.
- *     - Validates that every requested product exists and is in stock.
- *     - Restricts success/cancel URLs to the same origin as NEXT_PUBLIC_STORE_URL
- *       to prevent open-redirect phishing.
- *
- * @owner Heet-P
- * @lastModified June 8, 2026
- */
-
 import { NextResponse } from "next/server"
-import Stripe from "stripe"
+import Razorpay from "razorpay"
 import { z } from "zod"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
-import { generateInvoiceToken } from "@/lib/invoice-token"
 import { getEffectivePricing } from "@/lib/pricing"
-import { isEligibleForFreeShipping } from "@/lib/shipping"
 import { stripEmoji } from "@/lib/sanitize"
 import {
   calculateDelhiveryShippingRate,
   isValidPincode,
 } from "@/lib/delhivery"
-import { logUserActivity } from "@/lib/sheets"
+import { isEligibleForFreeShipping } from "@/lib/shipping"
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "sk_test_placeholder", {
-  apiVersion: "2025-01-27.acacia" as any,
-})
-
-const checkoutSessionSchema = z.object({
+const razorpayOrderSchema = z.object({
   customerName: z.string().min(1).transform(stripEmoji),
-  email:        z.email(),
+  email: z.string().email(),
   deliveryPincode: z.string().trim().min(6).max(6),
   shippingAddress: z.string().optional(),
   phoneNumber: z.string().optional(),
-  // Array of cart items — price is resolved server-side, never trusted from client
   items: z.array(
     z.object({
-      handle:    z.string().min(1),
+      handle: z.string().min(1),
       productId: z.string().optional(),
-      name:      z.string().min(1).transform(stripEmoji),
-      quantity:  z.number().int().positive().max(1000),
+      name: z.string().min(1).transform(stripEmoji),
+      quantity: z.number().int().positive().max(1000),
       selectedColor: z
         .object({
           id: z.string().optional(),
@@ -57,15 +34,10 @@ const checkoutSessionSchema = z.object({
     })
   ).min(1, "Cart is empty"),
   expectedTotal: z.number().min(0).optional(),
-  successUrl: z.url(),
-  cancelUrl:  z.url(),
 })
 
 export async function POST(request: Request) {
   try {
-    // ── Server-Side Authentication Verification ──────────────────────────────
-    // Only authenticated customers can create payment sessions.
-    // Guests or unauthenticated requests are strictly rejected with HTTP 401.
     const authSession = await getServerSession(authOptions)
     if (!authSession?.user?.email) {
       return NextResponse.json(
@@ -74,25 +46,35 @@ export async function POST(request: Request) {
       )
     }
 
+    const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID
+    const keySecret = process.env.RAZORPAY_KEY_SECRET
+
+    if (!keyId || !keySecret || keyId === "your_key_id_here" || keySecret === "your_key_secret_here") {
+      return NextResponse.json(
+        { error: "Razorpay is not fully configured yet. Please add your Key ID and Key Secret to .env.local" },
+        { status: 503 }
+      )
+    }
+
     const body = await request.json()
-    const parsed = checkoutSessionSchema.safeParse(body)
+    const parsed = razorpayOrderSchema.safeParse(body)
 
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request data" }, { status: 400 })
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message ?? "Invalid request data" },
+        { status: 400 }
+      )
     }
 
     const {
       customerName,
-      email,
       deliveryPincode,
       shippingAddress,
       phoneNumber,
       items,
       expectedTotal,
-      successUrl,
-      cancelUrl,
     } = parsed.data
-    // Always bind order to verified session customer email rather than unverified client payload
+
     const verifiedEmail = authSession.user.email.toLowerCase()
 
     if (!isValidPincode(deliveryPincode)) {
@@ -102,16 +84,16 @@ export async function POST(request: Request) {
       )
     }
 
-    // ── Lookup Verified User Record ──────────────────────────────────────────
     const { getProducts, getUserByEmail, invalidateProductsCache } = await import("@/lib/sheets")
     const dbUser = await getUserByEmail(verifiedEmail).catch(() => null)
     const verifiedUserId = dbUser?.userId || (authSession.user as any).id || `usr_${verifiedEmail}`
+
     invalidateProductsCache()
     const allProducts = await getProducts(true)
 
     let serverAmount = 0
     const productSummaryParts: string[] = []
-    const resolvedOrderItems: Array<{ pid: string; qty: number; cid?: string; cname?: string }> = []
+    const resolvedOrderItems: Array<{ pid: string; name: string; qty: number; cid?: string; cname?: string }> = []
     const cumulativeProductQty = new Map<string, number>()
     const itemsForShipping: Array<{ product: (typeof allProducts)[0]; quantity: number }> = []
 
@@ -170,7 +152,7 @@ export async function POST(request: Request) {
           (matchedColor.stock != null && matchedColor.stock <= 0)
         ) {
           return NextResponse.json(
-            { error: `The selected colour "${item.selectedColor.name}" for "${product.name}" is no longer available. Please select another colour.` },
+            { error: `The selected colour "${item.selectedColor.name}" for "${product.name}" is no longer available.` },
             { status: 400 }
           )
         }
@@ -197,6 +179,7 @@ export async function POST(request: Request) {
           { status: 400 }
         )
       }
+
       const { sellingPrice } = getEffectivePricing(product)
       if (sellingPrice <= 0) {
         return NextResponse.json(
@@ -204,12 +187,14 @@ export async function POST(request: Request) {
           { status: 400 }
         )
       }
+
       serverAmount += sellingPrice * item.quantity
       productSummaryParts.push(
         `${product.name}${resolvedColorName ? ` (${resolvedColorName})` : ""} x${item.quantity}`
       )
       resolvedOrderItems.push({
         pid: resolvedPid,
+        name: product.name,
         qty: item.quantity,
         ...(resolvedColorName ? { cname: resolvedColorName } : {}),
       })
@@ -223,7 +208,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid order amount" }, { status: 400 })
     }
 
-    // ── Server-Side Delhivery Shipping Calculation ───────────────────────────
     const shippingCalc = await calculateDelhiveryShippingRate({
       destinationPincode: deliveryPincode,
       items: itemsForShipping,
@@ -238,7 +222,6 @@ export async function POST(request: Request) {
       )
     }
 
-    const productSummary = productSummaryParts.join(", ").substring(0, 500)
     const isFree = isEligibleForFreeShipping(serverAmount)
     const shippingAmount = isFree ? 0 : (shippingCalc.shippingCharge ?? 0)
     const totalAmountInr = serverAmount + shippingAmount
@@ -249,7 +232,7 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json(
         {
-          error: "Product prices have been updated. Please review and confirm the updated total before paying.",
+          error: "Product prices or shipping charges have updated. Please review the updated total before paying.",
           code: "PRICE_CHANGED",
           serverTotal: totalAmountInr,
         },
@@ -257,76 +240,62 @@ export async function POST(request: Request) {
       )
     }
 
-    const lineItems: any[] = [
-      {
-        price_data: {
-          currency: "inr",
-          product_data: {
-            name: "CLASPO Order",
-            description: productSummary,
-          },
-          unit_amount: Math.round(serverAmount * 100), // INR to paise
-        },
-        quantity: 1,
-      },
-    ]
+    const razorpay = new Razorpay({
+      key_id: keyId,
+      key_secret: keySecret,
+    })
 
-    if (shippingAmount > 0) {
-      lineItems.push({
-        price_data: {
-          currency: "inr",
-          product_data: {
-            name: "Shipping (Delhivery)",
-          },
-          unit_amount: Math.round(shippingAmount * 100), // INR to paise
-        },
-        quantity: 1,
-      })
-    }
+    const receipt = `rcpt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`
+    const amountInPaise = Math.round(totalAmountInr * 100)
 
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ["card"],
-      line_items: lineItems,
-      mode: "payment",
-      success_url: successUrl,
-      cancel_url:  cancelUrl,
-      customer_email: verifiedEmail,
-      metadata: {
+    const order = await razorpay.orders.create({
+      amount: amountInPaise,
+      currency: "INR",
+      receipt,
+      notes: {
         userId: verifiedUserId,
-        customerName: customerName || dbUser?.fullName || authSession.user.name || "Customer",
+        customerName,
         email: verifiedEmail,
-        productSummary,
-        orderItems: JSON.stringify(resolvedOrderItems).slice(0, 500),
+        deliveryPincode,
         subtotal: serverAmount.toString(),
         shippingCharge: shippingAmount.toString(),
-        amount: totalAmountInr.toString(), // server-computed INR total, stored for reference only
-        deliveryPincode,
-        shippingProvider: isFree ? "Free Shipping" : "Delhivery",
-        shipmentActualWeight: String(shippingCalc.actualWeightGrams || ""),
-        shipmentChargeableWeight: String(shippingCalc.chargeableWeightGrams || ""),
-        shipmentDimensions: shippingCalc.dimensions ? JSON.stringify(shippingCalc.dimensions) : "",
-        shippingCalculationDate: new Date().toISOString(),
-        shippingAddress: (shippingAddress || "").slice(0, 450),
-        phoneNumber: (phoneNumber || "").slice(0, 30),
       },
     })
 
-    if (verifiedUserId) {
-      await logUserActivity(
-        verifiedUserId,
-        "CHECKOUT_INITIATED",
-        `Checkout initiated for ${productSummary} (Total: ₹${totalAmountInr})`
-      ).catch(() => {})
-    }
-
     return NextResponse.json({
-      url: session.url,
-      downloadToken: generateInvoiceToken(session.id),
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      keyId,
+      customerDetails: {
+        name: customerName,
+        email: verifiedEmail,
+        phone: phoneNumber || "",
+      },
+      orderDetails: {
+        userId: verifiedUserId,
+        customerName,
+        email: verifiedEmail,
+        phoneNumber: phoneNumber || "",
+        shippingAddress: shippingAddress || "",
+        deliveryPincode,
+        subtotal: serverAmount,
+        shippingCharge: shippingAmount,
+        totalAmount: totalAmountInr,
+        orderItems: resolvedOrderItems,
+        productSummary: productSummaryParts.join(", ").substring(0, 500),
+        shippingProvider: shippingCalc.shippingProvider || "Delhivery",
+        shipmentActualWeight: shippingCalc.actualWeightGrams,
+        shipmentChargeableWeight: shippingCalc.chargeableWeightGrams,
+        shipmentDimensions: shippingCalc.dimensions
+          ? `${shippingCalc.dimensions.length}x${shippingCalc.dimensions.width}x${shippingCalc.dimensions.height} cm`
+          : undefined,
+      },
     })
   } catch (err: any) {
-    console.error("Stripe session creation error:", err)
+    console.error("Razorpay create-order error:", err)
     return NextResponse.json(
-      { error: err.message || "Failed to create checkout session" },
+      { error: err?.message || "Failed to initialize Razorpay checkout session." },
       { status: 500 }
     )
   }

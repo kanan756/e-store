@@ -936,7 +936,7 @@ export default function OrderTrackingClient({
                     Payment Method & Status
                   </div>
                   <div style={{ fontSize: 13.5, color: "#111827", marginTop: 2 }}>
-                    {selectedOrder.paymentMethod || "Stripe"} • <strong>{selectedOrder.paymentStatus || "Pending"}</strong>
+                    {selectedOrder.paymentMethod || "Razorpay"} • <strong>{selectedOrder.paymentStatus || "Pending"}</strong>
                   </div>
                   {selectedOrder.transactionId && (
                     <div style={{ fontSize: 11.5, color: "#6B7280", marginTop: 2 }}>

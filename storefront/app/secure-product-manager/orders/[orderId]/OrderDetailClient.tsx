@@ -171,7 +171,7 @@ export default function OrderDetailClient({
 
       const notes: string[] = []
       if (data.stockRestored) notes.push("reserved stock restored")
-      if (data.refundIssued) notes.push("Stripe refund initiated")
+      if (data.refundIssued) notes.push("Razorpay refund initiated")
       if (data.refundError) notes.push(`refund warning: ${data.refundError}`)
       showToast(
         "success",
@@ -421,7 +421,7 @@ export default function OrderDetailClient({
             Delivery Address &amp; Shipping
           </h2>
           <div style={{ fontSize: 13.5, color: "#374151", lineHeight: 1.6, whiteSpace: "pre-line", marginBottom: 10 }}>
-            {order.shippingAddress || "Address collected via Stripe Checkout / Not provided"}
+            {order.shippingAddress || "Address collected via Razorpay Checkout / Not provided"}
           </div>
           {(order.shippingProvider || order.deliveryPincode || order.shipmentChargeableWeight) && (
             <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #E5E7EB", fontSize: 12.5, color: "#4B5563", lineHeight: 1.6 }}>
@@ -440,7 +440,7 @@ export default function OrderDetailClient({
             Payment Information
           </h2>
           <div style={{ fontSize: 13.5, color: "#374151", marginBottom: 6 }}>
-            Method: <strong>{order.paymentMethod || "Stripe"}</strong>
+            Method: <strong>{order.paymentMethod || "Razorpay"}</strong>
           </div>
           <div style={{ fontSize: 13.5, color: "#374151", marginBottom: 6 }}>
             Status:{" "}
@@ -780,7 +780,7 @@ export default function OrderDetailClient({
                   checked={refundOnReject}
                   onChange={(e) => setRefundOnReject(e.target.checked)}
                 />
-                <span>Issue automatic Stripe refund ({formatPrice(order.totalAmount)})</span>
+                <span>Issue automatic Razorpay refund ({formatPrice(order.totalAmount)})</span>
               </label>
             )}
 

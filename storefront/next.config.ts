@@ -68,17 +68,17 @@ const securityHeaders = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      // Scripts: self + inline/eval (Next.js needs these) + Google Analytics (consent-gated)
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com",
+      // Scripts: self + inline/eval (Next.js needs these) + Google Analytics + Razorpay
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://checkout.razorpay.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:* http://192.168.*:*",
       "media-src 'self' data: blob: https:",
-      // Frames: Google OAuth
-      "frame-src https://accounts.google.com https://*.stripe.com",
-      // Fetch/XHR/WebSockets: own API + Google OAuth + GA + dev HMR WebSockets
-      "connect-src 'self' ws: wss: http: https: https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com https://www.google-analytics.com https://analytics.google.com https://region1.google-analytics.com",
-      "form-action 'self' http://localhost:3000 http://localhost http://127.0.0.1:3000 http://127.0.0.1 http://192.168.56.1:3000 http://192.168.56.1 http://192.168.1.8:3000 http://192.168.1.8 http://192.168.*:* https://*.stripe.com",
+      // Frames: Google OAuth + Razorpay
+      "frame-src https://accounts.google.com https://api.razorpay.com https://*.razorpay.com",
+      // Fetch/XHR/WebSockets: own API + Google OAuth + GA + dev HMR WebSockets + Razorpay
+      "connect-src 'self' ws: wss: http: https: https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com https://www.google-analytics.com https://analytics.google.com https://region1.google-analytics.com https://api.razorpay.com https://*.razorpay.com https://lumberjack.razorpay.com",
+      "form-action 'self' http://localhost:3000 http://localhost http://127.0.0.1:3000 http://127.0.0.1 http://192.168.56.1:3000 http://192.168.56.1 http://192.168.1.8:3000 http://192.168.1.8 http://192.168.*:* https://api.razorpay.com https://*.razorpay.com",
       "base-uri 'self'",
     ].join("; "),
   },

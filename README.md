@@ -43,7 +43,7 @@ The project uses **Google Sheets as a lightweight, accessible database** for pro
   - Collects: First Name, Last Name, Email, Phone, Address, City, State, Postal Code
   - "Save Info for next time" checkbox uses localStorage
   - **Zod validation** on all fields before submission
-  - Stripe Checkout Session is created server-side by resolving product prices directly from Google Sheets (prevents client-side price tampering)
+  - Razorpay order is created server-side by resolving product prices directly from Google Sheets (prevents client-side price tampering)
 - **Order Confirmed Page (`/order-confirmed`):** Displays a branded confirmation with invoice download link (uses a secure token stored in sessionStorage).
 
 ---
@@ -95,7 +95,7 @@ The project uses **Google Sheets as a lightweight, accessible database** for pro
 | Styling | CSS (Vanilla + Custom Variables) |
 | Database | Google Sheets API (`googleapis`) |
 | Authentication | NextAuth.js (Credentials + Google OAuth) |
-| Payments | Stripe |
+| Payments | Razorpay |
 | Emails | Nodemailer (Gmail SMTP) |
 | Validation | Zod |
 | Anti-spam | Google reCAPTCHA v3 + Honeypot |
@@ -109,7 +109,7 @@ The project uses **Google Sheets as a lightweight, accessible database** for pro
 - **Node.js ≥ 20** → https://nodejs.org
 - **Git** → https://git-scm.com/downloads
 - A **Google Account** (for Sheets API & reCAPTCHA)
-- A **Stripe Account** (for payments)
+- A **Razorpay Account** (for payments)
 - A **Gmail Account** (for sending emails via App Password)
 
 ### 2️⃣ Clone the repo
@@ -135,8 +135,9 @@ Fill in all keys in `storefront/.env.local`:
 | `GOOGLE_PRIVATE_KEY` | Private key of the service account | Download JSON from service account → copy `private_key` |
 | `NEXTAUTH_SECRET` | Random secret for JWT signing | Run: `openssl rand -base64 32` |
 | `NEXTAUTH_URL` | URL of the app | Same as `NEXT_PUBLIC_STORE_URL` |
-| `STRIPE_SECRET_KEY` | Stripe secret key for payments | **Stripe Dashboard → Developers → API Keys** |
-| `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret | **Stripe Dashboard → Webhooks → Add endpoint** |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | Razorpay Key ID | **Razorpay Dashboard → Settings → API Keys** |
+| `RAZORPAY_KEY_SECRET` | Razorpay Key Secret | Same page as above |
+| `RAZORPAY_WEBHOOK_SECRET` | Razorpay Webhook Secret | **Razorpay Dashboard → Settings → Webhooks** |
 | `NEXT_PUBLIC_RECAPTCHA_SITE_KEY` | reCAPTCHA v3 site key | **Google reCAPTCHA Admin Console** |
 | `RECAPTCHA_SECRET_KEY` | reCAPTCHA secret key | Same page as above |
 | `RECAPTCHA_MIN_SCORE` | Min score before blocking (dev: `0.3`, prod: `0.5`) | Set manually |
@@ -163,11 +164,11 @@ npm run dev
 ```
 Open `http://localhost:3000`
 
-### 6️⃣ Stripe Webhook (for order confirmation emails)
-```bash
-stripe listen --forward-to localhost:3000/api/webhooks/stripe
-```
-Copy the webhook signing secret shown and paste it as `STRIPE_WEBHOOK_SECRET` in `.env.local`.
+### 6️⃣ Razorpay Webhook (for asynchronous payment alerts)
+Add an endpoint in **Razorpay Dashboard → Settings → Webhooks**:
+- Webhook URL: `https://yourdomain.com/api/webhooks/razorpay` (or ngrok/tunnel for dev)
+- Active Events: `payment.captured`, `order.paid`
+- Secret: enter a secure secret and copy it into `RAZORPAY_WEBHOOK_SECRET` in `.env.local`.
 
 ---
 
@@ -180,7 +181,7 @@ Copy the webhook signing secret shown and paste it as `STRIPE_WEBHOOK_SECRET` in
 5. Deploy!
 6. After deployment:
    - Add your live domain to **Google reCAPTCHA** console.
-   - Add your live Stripe webhook endpoint: `https://yourdomain.com/api/webhooks/stripe`.
+   - Add your live Razorpay webhook endpoint: `https://yourdomain.com/api/webhooks/razorpay`.
    - Set `RECAPTCHA_MIN_SCORE` to `0.5` for production.
 
 ---
@@ -195,7 +196,7 @@ e-store/
 │   │   │   ├── shop/         ← Shop page
 │   │   │   ├── products/     ← Product detail pages (dynamic + static)
 │   │   │   ├── cart/         ← Shopping cart
-│   │   │   ├── checkout/     ← Checkout form + Stripe
+│   │   │   ├── checkout/     ← Checkout form + Razorpay
 │   │   │   ├── contact/      ← Contact / Inquiry form
 │   │   │   ├── blog/         ← Blog listing + articles
 │   │   │   ├── industries/   ← 6 industry sub-pages
@@ -221,6 +222,6 @@ e-store/
 - Customer passwords are encrypted with salted **bcrypt (10 rounds)** before storage.
 - Rate-limiting protects customer login, registration, and password reset endpoints.
 - Server-side session verification ensures customers can only query and modify their own account and orders.
-- Stripe prices are resolved **server-side** from Google Sheets. Cart prices from the browser are never trusted.
+- Razorpay prices are resolved **server-side** from Google Sheets. Cart prices from the browser are never trusted.
 - reCAPTCHA v3 + honeypot protect all public forms from bots.
 - All environment secrets are server-only (no `NEXT_PUBLIC_` prefix on sensitive keys).

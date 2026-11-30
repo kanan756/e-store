@@ -27,7 +27,7 @@ const orderSchema = z.object({
   paymentId:    z.string().min(1),
 })
 
-// POST method removed: Order creation is now handled exclusively via Stripe Webhooks.
+// Order creation is handled via Razorpay payment verification and webhooks.
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)

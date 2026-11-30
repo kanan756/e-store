@@ -37,5 +37,18 @@
     "emailVerified": "",
     "createdAt": "2026-11-30T07:15:18.086Z",
     "updatedAt": "2026-11-30T07:15:18.086Z"
+  },
+  {
+    "userId": "usr_1796035647493_ocpi7",
+    "fullName": "SP",
+    "username": "sp",
+    "phoneNumber": "",
+    "email": "sp1@email.com",
+    "passwordHash": "$2b$10$kkLUBZsgZvpuMbA3sPuVJuIlZjkHOlM/bg22C.wIxu5onqBecBof.",
+    "provider": "credentials",
+    "profileImage": "",
+    "emailVerified": "",
+    "createdAt": "2026-11-30T10:47:27.493Z",
+    "updatedAt": "2026-11-30T10:47:27.493Z"
   }
 ]
