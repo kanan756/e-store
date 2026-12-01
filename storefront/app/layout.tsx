@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     template: "%s | CLASPO",
   },
   description:
-    "Discover smart home solutions, kitchen essentials, storage products, cleaning accessories, and practical everyday products at CLASPO.",
+    "Discover airtight Vacuum Bags, drill-free Adhesive Hooks, plush Microfiber & Fleece Towels, Water Shower Filters, and Car Care Kits at CLASPO.",
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
   ),
@@ -18,12 +18,12 @@ export const metadata: Metadata = {
     locale: "en_US",
     siteName: "CLASPO",
     title: "CLASPO – Smart Home Solutions & Everyday Essentials",
-    description: "Discover smart home solutions, kitchen essentials, storage products, cleaning accessories, and practical everyday products at CLASPO.",
+    description: "Discover airtight Vacuum Bags, drill-free Adhesive Hooks, plush Microfiber & Fleece Towels, Water Shower Filters, and Car Care Kits at CLASPO.",
   },
   twitter: {
     card: "summary_large_image",
     title: "CLASPO – Smart Home Solutions & Everyday Essentials",
-    description: "Discover smart home solutions, kitchen essentials, storage products, cleaning accessories, and practical everyday products at CLASPO.",
+    description: "Discover airtight Vacuum Bags, drill-free Adhesive Hooks, plush Microfiber & Fleece Towels, Water Shower Filters, and Car Care Kits at CLASPO.",
   },
 }
 

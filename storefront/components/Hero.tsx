@@ -6,22 +6,25 @@ import { useState, useEffect } from "react"
 
 const HERO_SLIDES = [
   {
-    title: "Space-Saving Home Storage & Organization",
-    category: "Home Storage & Organization",
-    img: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=1200",
-    tag: "Space Saver",
+    title: "Vacuum Bag — Airtight Space Saver",
+    subtitle: "Compress blankets, quilts & seasonal clothes cleanly",
+    href: "/products/vacuum-bag",
+    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796105982/claspo/products/prod_1795526951968/images/vacuum_bag_primary.jpg",
+    tag: "Up to 80% Space Saver",
   },
   {
-    title: "Everyday Cleaning & Utility Essentials",
-    category: "Cleaning & Utility",
-    img: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?q=80&w=1200",
-    tag: "Daily Utility",
+    title: "Water Shower Filter — Cleaner Daily Showers",
+    subtitle: "Multi-stage filtration for softer skin & hair comfort",
+    href: "/products/water-shower-filter",
+    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796105986/claspo/products/prod_water_shower_filter/images/water_shower_filter_primary.jpg",
+    tag: "Multi-Stage Filter",
   },
   {
-    title: "Pure Water Bathroom Accessories",
-    category: "Bathroom Accessories",
-    img: "https://images.unsplash.com/photo-1584622781564-1d987f7333c1?q=80&w=1200",
-    tag: "Waterproof",
+    title: "Car Care Kit — All-in-One Vehicle Detailing",
+    subtitle: "Wash mitt, detailing towels, brushes & applicator pads",
+    href: "/products/car-care-kit",
+    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796105987/claspo/products/prod_car_care_kit/images/car_care_kit_primary.jpg",
+    tag: "Complete Detailing Kit",
   },
 ]
 
@@ -133,7 +136,7 @@ export default function Hero() {
                 fontFamily: "var(--font-dm-sans), sans-serif",
               }}
             >
-              Discover practical home essentials, smart storage solutions, and everyday products designed to make your life simpler, smarter, and more convenient.
+              Discover airtight Vacuum Bags, drill-free Adhesive Hooks, plush Microfiber &amp; Fleece Towels, Water Shower Filters, and complete Car Care Kits built for everyday convenience.
             </p>
 
             {/* CTAs */}
@@ -169,7 +172,7 @@ export default function Hero() {
               </Link>
 
               <Link
-                href="/shop"
+                href="/about"
                 style={{
                   background: "#FFFFFF",
                   color: "#17191C",
@@ -198,7 +201,7 @@ export default function Hero() {
                   e.currentTarget.style.transform = "translateY(0)"
                 }}
               >
-                <span>Shop Now</span>
+                <span>About CLASPO</span>
               </Link>
             </div>
 
@@ -206,8 +209,8 @@ export default function Hero() {
             <div style={{ display: "flex", alignItems: "center", gap: "24px", flexWrap: "wrap", paddingTop: "16px", borderTop: "1px solid #E5E5E5" }}>
               {[
                 { icon: "🏠", text: "Smart Home Solutions" },
-                { icon: "✨", text: "Practical Innovation" },
-                { icon: "📦", text: "Quality Guaranteed" },
+                { icon: "✨", text: "Practical Everyday Utility" },
+                { icon: "🚚", text: "Free Delivery Above ₹899" },
               ].map(item => (
                 <div key={item.text} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", fontWeight: 600, color: "#17191C" }}>
                   <span>{item.icon}</span>
@@ -283,12 +286,12 @@ export default function Hero() {
                     {current.title}
                   </h3>
                   <div style={{ fontSize: "12px", color: "#747474", marginTop: "4px" }}>
-                    Engineered for high reliability & effortless living
+                    {current.subtitle}
                   </div>
                 </div>
 
                 <Link
-                  href="/shop"
+                  href={current.href}
                   style={{
                     background: "#FFF0E5",
                     color: "#F36B12",

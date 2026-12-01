@@ -336,10 +336,9 @@ export default function CartClient() {
 
                     {/* Details */}
                     <div>
-                      <div style={{ fontFamily: "var(--font-sora)", fontWeight: 700, fontSize: 16, marginBottom: 4, color: "#17191C" }}>
+                      <div style={{ fontFamily: "var(--font-sora)", fontWeight: 700, fontSize: 16, marginBottom: 6, color: "#17191C" }}>
                         {item.name}
                       </div>
-                      <div style={{ fontSize: 13, color: "#747474", marginBottom: item.selectedColor ? 4 : 6 }}>{item.category}</div>
                       {item.selectedColor && (
                         <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginBottom: 6, fontSize: 12.5, fontWeight: 600, color: "#374151" }}>
                           <span

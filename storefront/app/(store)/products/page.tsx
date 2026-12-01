@@ -4,7 +4,7 @@ import ProductCatalog from "@/components/ProductCatalog"
 
 export const metadata: Metadata = {
   title: "Products | CLASPO — Smart Home Solutions",
-  description: "Browse our dynamic catalog of practical home solutions, space-saving storage, cleaning accessories, and everyday utilities.",
+  description: "Shop CLASPO Vacuum Bags, Adhesive Hooks, Microfiber Towels, Fleece Towels, Water Shower Filters, and Car Care Kits online in India.",
 }
 
 // Ensure dynamically fetched products from Google Sheets are always fresh
@@ -29,9 +29,9 @@ export default async function ProductsPage({
         <section className="inner-banner">
           <div className="W">
             <div className="inner-banner__eyebrow">Products</div>
-            <h1 className="D2 inner-banner__h">Smart Home Essentials</h1>
+            <h1 className="D2 inner-banner__h">Smart Home &amp; Everyday Essentials</h1>
             <p className="inner-banner__p">
-              Explore our full range of practical home solutions, space-saving organizers, and everyday utilities &mdash; crafted for a smarter living experience.
+              Explore our Vacuum Bags, Adhesive Hooks, Microfiber &amp; Fleece Towels, Water Shower Filters, and Car Care Kits &mdash; orders above ₹899 qualify for free shipping.
             </p>
           </div>
         </section>

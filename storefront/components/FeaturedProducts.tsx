@@ -49,7 +49,7 @@ export default function FeaturedProducts({ products = [] }: FeaturedProductsProp
             Discover Our Popular Picks
           </h2>
           <p style={{ fontSize: "16px", color: "#747474", maxWidth: "560px", margin: "0 auto" }}>
-            Explore practical everyday essentials selected to make life easier.
+            Practical home storage, bathroom filtration, soft towels, and car care essentials ready to ship across India.
           </p>
         </div>
 
@@ -76,7 +76,7 @@ export default function FeaturedProducts({ products = [] }: FeaturedProductsProp
         {/* View All Button */}
         <div style={{ textAlign: "center" }}>
           <Link
-            href="/shop"
+            href="/products"
             style={{
               background: "#F36B12",
               color: "#FFFFFF",

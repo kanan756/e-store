@@ -56,7 +56,7 @@ export default function PrivacyPage() {
               If you have any questions about this privacy policy or our privacy practices, please contact us at:
               <br /><br />
               CLASPO<br />
-              3179 Black Gap Rd, Chambersburg, PA 17202<br />
+              306, Radhe Kishan Arista, oppo. Hirabhai Tower, Maninagar, Ahmedabad, Gujarat - 380008<br />
               Email: info@claspo.store<br />
               Phone: +91 76228 79463
             </p>

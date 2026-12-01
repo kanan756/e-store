@@ -63,7 +63,7 @@ export default async function BlogDetailPage({ params }: { params: Promise<{ slu
 
   if (!blog || !blog.published) notFound()
 
-  const BASE = process.env.NEXT_PUBLIC_STORE_URL ?? "https://clientstore.com"
+  const BASE = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
   const articleSchema = {
     "@context": "https://schema.org",
     "@type": "Article",
@@ -111,8 +111,9 @@ export default async function BlogDetailPage({ params }: { params: Promise<{ slu
             {blog.keywords.split(",").map((kw) => (
               <span key={kw} style={{
                 fontSize: 11, fontWeight: 700, padding: "3px 10px",
-                borderRadius: 20, background: "rgba(37,99,235,0.12)",
-                color: "#60a5fa", textTransform: "uppercase", letterSpacing: "0.05em",
+                borderRadius: 20, background: "#FFF0E5",
+                color: "#D9570A", border: "1px solid rgba(243, 107, 18, 0.25)",
+                textTransform: "uppercase", letterSpacing: "0.05em",
               }}>{kw.trim()}</span>
             ))}
           </div>
@@ -139,7 +140,7 @@ export default async function BlogDetailPage({ params }: { params: Promise<{ slu
         {blog.metaDescription && (
           <p style={{
             fontSize: 18, fontWeight: 600, color: "var(--text2)", marginBottom: 32,
-            lineHeight: 1.6, borderLeft: "3px solid #2563eb", paddingLeft: 16,
+            lineHeight: 1.6, borderLeft: "3px solid #F36B12", paddingLeft: 16,
           }}>{blog.metaDescription}</p>
         )}
 

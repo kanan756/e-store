@@ -13,11 +13,11 @@ import Cta from "@/components/Cta"
 export const metadata: Metadata = {
   title: "CLASPO – Smart Home Solutions & Everyday Essentials",
   description:
-    "Discover smart home solutions, kitchen essentials, storage products, cleaning accessories, and practical everyday products at CLASPO.",
+    "Discover airtight Vacuum Bags, drill-free Adhesive Hooks, plush Microfiber & Fleece Towels, Water Shower Filters, and Car Care Kits at CLASPO.",
   openGraph: {
     title: "CLASPO – Smart Home Solutions & Everyday Essentials",
     description:
-      "Discover smart home solutions, kitchen essentials, storage products, cleaning accessories, and practical everyday products at CLASPO.",
+      "Discover airtight Vacuum Bags, drill-free Adhesive Hooks, plush Microfiber & Fleece Towels, Water Shower Filters, and Car Care Kits at CLASPO.",
     url: "https://claspo.store",
     siteName: "CLASPO",
     type: "website",

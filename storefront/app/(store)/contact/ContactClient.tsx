@@ -62,7 +62,7 @@ export default function ContactClient() {
             <div className="lbl" style={{ marginBottom: 16 }}>GET IN TOUCH</div>
             <h1 className="D2" style={{ marginBottom: 24, lineHeight: 1.1 }}>We&apos;re Here to Help.</h1>
             <p className="Bd" style={{ marginBottom: 40, color: "var(--text2)" }}>
-              Have a question about our smart home products, kitchen essentials, or an ongoing order? Our friendly customer support team is always ready to assist you.
+              Have a question about our Vacuum Bags, Adhesive Hooks, Towels, Water Shower Filter, Car Care Kit, or an ongoing order? Our friendly customer support team is always ready to assist you.
             </p>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>

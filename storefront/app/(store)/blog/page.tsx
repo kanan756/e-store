@@ -19,8 +19,8 @@ import Image from "next/image"
 import type { Metadata } from "next"
 
 export const metadata: Metadata = {
-  title: "Blog — Industry Insights & Updates | CLASPO",
-  description: "Explore industry insights, product guides, and company updates from CLASPO.",
+  title: "Blog — Home Care, Storage & Product Guides | CLASPO",
+  description: "Practical home storage, bathroom filtration, towel care, and vehicle cleaning guides from CLASPO.",
 }
 
 export const revalidate = 3600
@@ -99,7 +99,8 @@ export default async function BlogListPage() {
                         {blog.keywords.split(",").slice(0, 3).map((kw) => (
                           <span key={kw} style={{
                             fontSize: 11, fontWeight: 700, padding: "3px 10px", borderRadius: 20,
-                            background: "rgba(37,99,235,0.12)", color: "#60a5fa",
+                            background: "#FFF0E5", color: "#D9570A",
+                            border: "1px solid rgba(243, 107, 18, 0.25)",
                             textTransform: "uppercase", letterSpacing: "0.05em",
                           }}>{kw.trim()}</span>
                         ))}

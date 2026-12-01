@@ -1,5 +1,5 @@
 export const FLAT_SHIPPING_INR = 99
-export const FREE_SHIPPING_THRESHOLD_INR = 999
+export const FREE_SHIPPING_THRESHOLD_INR = 899
 
 export function formatPrice(amount: number, showDecimals = false): string {
   const safeAmount = Number.isFinite(amount) ? amount : 0

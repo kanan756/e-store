@@ -170,10 +170,6 @@ export default function WishlistClient({ products }: { products: Product[] }) {
                   </Link>
 
                   <div style={{ padding: 18, display: "flex", flexDirection: "column", flex: 1, gap: 10 }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em", color: "#747474" }}>
-                      {product.category || "Product"}
-                    </div>
-
                     <Link
                       href={href}
                       style={{
