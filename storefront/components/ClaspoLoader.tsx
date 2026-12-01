@@ -228,11 +228,7 @@ export default function ClaspoLoader({
             .claspo-anim-box,
             .claspo-anim-star,
             .claspo-orbit-dot {
-              animation: none !important;
-            }
-            .claspo-anim-heart {
-              transform: translate(230px, 140px) rotate(0deg) !important;
-              opacity: 0.8 !important;
+              transform-box: view-box;
             }
           }
         `}</style>
