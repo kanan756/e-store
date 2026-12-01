@@ -1722,7 +1722,7 @@ export async function updateOrderStatus(
 }
 
 // ── Categories ────────────────────────────────────────────────────────────────
-const CATEGORIES_CACHE_TTL_MS = 15_000
+const CATEGORIES_CACHE_TTL_MS = 120_000
 let categoriesCache: { data: Category[]; timestamp: number } | null = null
 let categoriesInflight: Promise<Category[]> | null = null
 
@@ -1794,7 +1794,7 @@ export async function getCategories(): Promise<Category[]> {
 }
 
 // ── Products ──────────────────────────────────────────────────────────────────
-const PRODUCTS_CACHE_TTL_MS = 15_000
+const PRODUCTS_CACHE_TTL_MS = 120_000
 let productsCache: { data: Product[]; timestamp: number } | null = null
 let productsInflight: Promise<Product[]> | null = null
 
