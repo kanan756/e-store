@@ -24,8 +24,8 @@ export default async function ProductsPage({
   return (
     <div style={{ background: "var(--bg, #F9FAFB)", minHeight: "100vh" }}>
       {/* ── Inner Banner ── */}
-      <div style={{ paddingTop: 120 }}>
-        <section className="inner-banner">
+      <div style={{ paddingTop: 76 }}>
+        <section className="inner-banner" style={{ padding: "36px 0" }}>
           <div className="W">
             <div className="inner-banner__eyebrow">Products</div>
             <h1 className="D2 inner-banner__h">Smart Home Essentials</h1>
@@ -37,7 +37,7 @@ export default async function ProductsPage({
       </div>
 
       {/* ── Dynamic Products Catalog ── */}
-      <section style={{ padding: "48px 0 80px" }}>
+      <section style={{ padding: "28px 0 64px" }}>
         <ProductCatalog
           initialProducts={products}
           initialQuery={queryParam}
@@ -45,7 +45,7 @@ export default async function ProductsPage({
       </section>
 
       {/* ── Bottom Brand CTA ── */}
-      <section style={{ padding: "80px 0", background: "#303638", color: "#FFFFFF" }}>
+      <section style={{ padding: "52px 0", background: "#303638", color: "#FFFFFF" }}>
         <div className="W" style={{ textAlign: "center", maxWidth: 680, margin: "0 auto" }}>
           <h2 style={{ fontSize: 32, fontWeight: 900, marginBottom: 14, color: "#FFFFFF", letterSpacing: "-0.02em" }}>
             Making Everyday Living Effortless
