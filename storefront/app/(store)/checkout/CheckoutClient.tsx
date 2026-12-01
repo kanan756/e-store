@@ -22,6 +22,7 @@ import { formatPrice } from "@/lib/format"
 import Script from "next/script"
 import BackButton from "@/components/BackButton"
 import ClaspoLoader from "@/components/ClaspoLoader"
+import FreeShippingBanner from "@/components/FreeShippingBanner"
 
 declare global {
   interface Window {
@@ -547,9 +548,11 @@ export default function CheckoutClient() {
 
             {/* ── Order summary ─────────────────────────────────────────── */}
             <div className="checkout-summary" style={{ background: "var(--cBg)", border: "1px solid var(--bd)", borderRadius: "var(--rL)", padding: 32, position: "sticky", top: 100 }}>
-              <div style={{ fontFamily: "var(--font-sora)", fontSize: 14, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 20, color: "var(--text2)" }}>
+              <div style={{ fontFamily: "var(--font-sora)", fontSize: 14, fontWeight: 700, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 16, color: "var(--text2)" }}>
                 Order Summary
               </div>
+
+              <FreeShippingBanner variant="checkout" />
 
               {items.map((item) => (
                 <div key={`${item.productId || item.id}::${item.selectedColor?.name || ""}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 12, fontSize: 14 }}>

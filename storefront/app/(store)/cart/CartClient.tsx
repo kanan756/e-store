@@ -13,6 +13,7 @@ import { useCart } from "@/context/cart-context"
 import { formatPrice } from "@/lib/format"
 import BackButton from "@/components/BackButton"
 import ClaspoLoader from "@/components/ClaspoLoader"
+import FreeShippingBanner from "@/components/FreeShippingBanner"
 
 function ArrowIcon() {
   return (
@@ -175,7 +176,7 @@ export default function CartClient() {
           <BackButton fallbackRoute="/" />
         </div>
 
-        <div style={{ marginBottom: 36, display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
+        <div style={{ marginBottom: 24, display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
           <div>
             <div className="lbl" style={{ marginBottom: 12 }}>YOUR CART</div>
             <h1 className="D3">Shopping Cart</h1>
@@ -186,6 +187,8 @@ export default function CartClient() {
             </span>
           )}
         </div>
+
+        <FreeShippingBanner variant="cart" />
 
         {/* Price Change Notification Banner */}
         {priceChanges.length > 0 && !priceChangeConfirmed && (

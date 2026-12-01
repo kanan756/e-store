@@ -350,7 +350,7 @@ export default function AboutPage() {
                 Our Vision
               </h3>
               <p style={{ fontSize: 15.5, color: "#747474", lineHeight: 1.7, margin: 0 }}>
-                To become a trusted destination for innovative home and utility products, helping households discover smarter ways to organize, manage, and improve their everyday lives.
+                To be a trusted destination for quality everyday essentials, delivering reliable products and a seamless shopping experience that customers can count on.
               </p>
             </div>
           </div>
