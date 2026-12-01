@@ -4,13 +4,13 @@
  */
 
 /**
- * Free shipping threshold: Orders with merchandise subtotal strictly GREATER than ₹899
+ * Free shipping threshold: Orders with merchandise subtotal of ₹899 or more
  * qualify for free shipping.
- * - Subtotal <= 899 -> Standard Delhivery shipping charge applies.
- * - Subtotal > 899 -> Free shipping (₹0).
+ * - Subtotal < 899 -> Standard Delhivery shipping charge applies.
+ * - Subtotal >= 899 -> Free shipping (₹0).
  */
 export const FREE_SHIPPING_THRESHOLD = 899
 
 export function isEligibleForFreeShipping(subtotal: number): boolean {
-  return typeof subtotal === "number" && subtotal > FREE_SHIPPING_THRESHOLD
+  return typeof subtotal === "number" && subtotal >= FREE_SHIPPING_THRESHOLD
 }

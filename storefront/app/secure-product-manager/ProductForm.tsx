@@ -142,6 +142,11 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   const [packDiscountPrice, setPackDiscountPrice] = useState("")
   const [packStock, setPackStock] = useState("")
   const [packAvailable, setPackAvailable] = useState(true)
+  const [packLength, setPackLength] = useState("")
+  const [packWidth, setPackWidth] = useState("")
+  const [packHeight, setPackHeight] = useState("")
+  const [packWeight, setPackWeight] = useState("")
+  const [packWeightUnit, setPackWeightUnit] = useState<"g" | "kg">("g")
   const [editingPackId, setEditingPackId] = useState<string | null>(null)
   const [packFormError, setPackFormError] = useState("")
 
@@ -560,6 +565,11 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     setPackDiscountPrice("")
     setPackStock("")
     setPackAvailable(true)
+    setPackLength("")
+    setPackWidth("")
+    setPackHeight("")
+    setPackWeight("")
+    setPackWeightUnit("g")
     setEditingPackId(null)
     setPackFormError("")
   }
@@ -600,6 +610,26 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
       parsedPackStock = n
     }
 
+    const parseOptionalPositive = (val: string, fieldLabel: string): number | null | "ERR" => {
+      if (!val.trim()) return null
+      const num = Number(val)
+      if (!Number.isFinite(num) || num <= 0) {
+        setPackFormError(`${fieldLabel} must be a positive number.`)
+        return "ERR"
+      }
+      return num
+    }
+
+    const pLen = parseOptionalPositive(packLength, "Pack Length")
+    if (pLen === "ERR") return
+    const pWid = parseOptionalPositive(packWidth, "Pack Width")
+    if (pWid === "ERR") return
+    const pHei = parseOptionalPositive(packHeight, "Pack Height")
+    if (pHei === "ERR") return
+    const pWt = parseOptionalPositive(packWeight, "Pack Weight")
+    if (pWt === "ERR") return
+    const pWtUnit: "g" | "kg" | null = pWt != null ? packWeightUnit : null
+
     const duplicate = packOptions.find(
       (p) => p.quantity === qtyNum && p.id !== editingPackId
     )
@@ -630,6 +660,11 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
               available: packAvailable,
               activeStock: parsedPackStock,
               stock: parsedPackStock != null ? Math.max(0, parsedPackStock - packReserved) : null,
+              length: pLen,
+              width: pWid,
+              height: pHei,
+              actualWeight: pWt,
+              weightUnit: pWtUnit,
             }
           })
           .sort((a, b) => a.quantity - b.quantity)
@@ -644,6 +679,11 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
         available: packAvailable,
         activeStock: parsedPackStock,
         stock: parsedPackStock,
+        length: pLen,
+        width: pWid,
+        height: pHei,
+        actualWeight: pWt,
+        weightUnit: pWtUnit,
       }
       setPackOptions((prev) => [...prev, newPack].sort((a, b) => a.quantity - b.quantity))
     }
@@ -659,6 +699,11 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     const initialPackActive = pack.activeStock ?? pack.stock
     setPackStock(initialPackActive != null ? String(initialPackActive) : "")
     setPackAvailable(pack.available !== false)
+    setPackLength(pack.length != null ? String(pack.length) : "")
+    setPackWidth(pack.width != null ? String(pack.width) : "")
+    setPackHeight(pack.height != null ? String(pack.height) : "")
+    setPackWeight(pack.actualWeight != null ? String(pack.actualWeight) : "")
+    setPackWeightUnit(pack.weightUnit === "kg" ? "kg" : "g")
     setPackFormError("")
   }
 
@@ -1649,6 +1694,88 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                   </div>
                 </div>
 
+                {/* Pack Shipping Dimensions & Weight (for Delhivery rate calculation) */}
+                <div
+                  style={{
+                    marginTop: 4,
+                    marginBottom: 14,
+                    padding: "12px 14px",
+                    background: "#FFFFFF",
+                    border: "1px solid #E5E7EB",
+                    borderRadius: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 12.5, fontWeight: 700, color: "#17191C", marginBottom: 4 }}>
+                    📦 Pack Shipping Dimensions & Weight (Optional)
+                  </div>
+                  <p style={{ fontSize: 11.5, color: "#6B7280", margin: "0 0 10px" }}>
+                    Set exact box size & weight for this pack for Delhivery shipping. Leave blank to use the default product dimensions.
+                  </p>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 10 }}>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Length (cm)</label>
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="0.1"
+                        className="pm-input"
+                        value={packLength}
+                        onChange={(e) => setPackLength(e.target.value)}
+                        placeholder={length || "e.g. 12"}
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Width (cm)</label>
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="0.1"
+                        className="pm-input"
+                        value={packWidth}
+                        onChange={(e) => setPackWidth(e.target.value)}
+                        placeholder={width || "e.g. 10"}
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Height (cm)</label>
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="0.1"
+                        className="pm-input"
+                        value={packHeight}
+                        onChange={(e) => setPackHeight(e.target.value)}
+                        placeholder={height || "e.g. 6"}
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 10 }}>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Pack Weight</label>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        className="pm-input"
+                        value={packWeight}
+                        onChange={(e) => setPackWeight(e.target.value)}
+                        placeholder={actualWeight || "e.g. 300"}
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Unit</label>
+                      <select
+                        className="pm-input"
+                        value={packWeightUnit}
+                        onChange={(e) => setPackWeightUnit(e.target.value as "g" | "kg")}
+                      >
+                        <option value="g">Grams (g)</option>
+                        <option value="kg">Kilograms (kg)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
                 {packFormError && (
                   <p style={{ fontSize: 12.5, color: "#DC2626", fontWeight: 600, margin: "0 0 10px" }}>
                     {packFormError}
@@ -1743,6 +1870,22 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                                 }}
                               >
                                 Stock: {p.stock ?? p.activeStock}
+                              </span>
+                            )}
+                            {(p.length != null || p.width != null || p.height != null || p.actualWeight != null) && (
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                  padding: "2px 8px",
+                                  borderRadius: 9999,
+                                  background: "#EFF6FF",
+                                  color: "#1D4ED8",
+                                }}
+                              >
+                                📦 {p.length ?? length ?? "–"}×{p.width ?? width ?? "–"}×{p.height ?? height ?? "–"} cm •{" "}
+                                {p.actualWeight ?? actualWeight ?? "–"}
+                                {p.actualWeight != null ? (p.weightUnit || "g") : (weightUnit || "g")}
                               </span>
                             )}
                           </div>

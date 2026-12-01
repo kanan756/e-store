@@ -148,7 +148,7 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
           <h1 className="pm-page-title">
             {mode === "add" ? "Add New Blog" : "Edit Blog"}
           </h1>
-          <p style={{ fontSize: 14, color: "#9CA3AF", marginTop: 4 }}>
+          <p style={{ fontSize: 14, color: "#6B7280", marginTop: 4, marginBottom: 0 }}>
             {mode === "add"
               ? "Create a new blog post. Set to Draft to save without publishing."
               : "Update the blog post. Changes are saved immediately."}
@@ -157,7 +157,7 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
         <button
           type="button"
           onClick={() => router.push("/secure-product-manager/blogs")}
-          className="pm-btn-secondary"
+          className="pm-btn pm-btn-secondary"
         >
           ← Back to Blogs
         </button>
@@ -169,7 +169,7 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr min(360px, 100%)", gap: 24, alignItems: "start" }}>
         {/* Left column – content */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        <div className="pm-card" style={{ padding: 26, display: "flex", flexDirection: "column", gap: 20 }}>
           {/* Title */}
           <div className="pm-form-group">
             <label className="pm-label">
@@ -259,7 +259,8 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
                     borderRadius: 10,
                     overflow: "hidden",
                     position: "relative",
-                    background: "#2D3045",
+                    background: "#F3F4F6",
+                    border: "1px solid #E5E7EB",
                   }}
                 >
                   <Image
@@ -295,7 +296,8 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
                 style={{
                   aspectRatio: "16/9",
                   borderRadius: 10,
-                  border: "2px dashed #2D3045",
+                  border: "2px dashed #D1D5DB",
+                  background: "#F9FAFB",
                   display: "flex",
                   flexDirection: "column",
                   alignItems: "center",
@@ -305,12 +307,12 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
                   color: "#6B7280",
                 }}
               >
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#4B5563" strokeWidth="1.5">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="1.5">
                   <rect x="3" y="3" width="18" height="18" rx="2" />
                   <circle cx="8.5" cy="8.5" r="1.5" />
                   <polyline points="21 15 16 10 5 21" />
                 </svg>
-                <span style={{ fontSize: 13 }}>No image selected</span>
+                <span style={{ fontSize: 13, fontWeight: 500 }}>No image selected</span>
               </div>
             )}
 
@@ -326,8 +328,8 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={imageUploading}
-              className="pm-btn-secondary"
-              style={{ width: "100%", textAlign: "center" }}
+              className="pm-btn pm-btn-secondary"
+              style={{ width: "100%", justifyContent: "center" }}
             >
               {imageUploading ? (
                 <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
@@ -357,10 +359,11 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
                   alignItems: "center",
                   gap: 12,
                   cursor: "pointer",
-                  padding: "10px 14px",
-                  borderRadius: 8,
-                  border: `2px solid ${!published ? "#F36B12" : "#2D3045"}`,
-                  background: !published ? "rgba(243,107,18,0.08)" : "transparent",
+                  padding: "12px 14px",
+                  borderRadius: 10,
+                  border: `2px solid ${!published ? "#F36B12" : "#E5E7EB"}`,
+                  background: !published ? "#FFF7F2" : "#FFFFFF",
+                  transition: "all 0.15s ease",
                 }}
               >
                 <input
@@ -371,8 +374,8 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
                   style={{ accentColor: "#F36B12" }}
                 />
                 <div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: "#F3F4F6" }}>Draft</div>
-                  <div style={{ fontSize: 12, color: "#9CA3AF" }}>Saved but not visible to customers</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#17191C" }}>Draft</div>
+                  <div style={{ fontSize: 12, color: "#6B7280" }}>Saved but not visible to customers</div>
                 </div>
               </label>
               <label
@@ -381,10 +384,11 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
                   alignItems: "center",
                   gap: 12,
                   cursor: "pointer",
-                  padding: "10px 14px",
-                  borderRadius: 8,
-                  border: `2px solid ${published ? "#16a34a" : "#2D3045"}`,
-                  background: published ? "rgba(22,163,74,0.08)" : "transparent",
+                  padding: "12px 14px",
+                  borderRadius: 10,
+                  border: `2px solid ${published ? "#16A34A" : "#E5E7EB"}`,
+                  background: published ? "#F0FDF4" : "#FFFFFF",
+                  transition: "all 0.15s ease",
                 }}
               >
                 <input
@@ -392,11 +396,11 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
                   name="published"
                   checked={published}
                   onChange={() => setPublished(true)}
-                  style={{ accentColor: "#16a34a" }}
+                  style={{ accentColor: "#16A34A" }}
                 />
                 <div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: "#F3F4F6" }}>Published</div>
-                  <div style={{ fontSize: 12, color: "#9CA3AF" }}>Visible on the customer blog page</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#17191C" }}>Published</div>
+                  <div style={{ fontSize: 12, color: "#6B7280" }}>Visible on the customer blog page</div>
                 </div>
               </label>
             </div>
@@ -406,7 +410,7 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
           <button
             type="submit"
             disabled={saving || imageUploading}
-            className="pm-btn-primary"
+            className="pm-btn pm-btn-primary"
             style={{ width: "100%", padding: "14px 20px", fontSize: 15 }}
           >
             {saving ? (

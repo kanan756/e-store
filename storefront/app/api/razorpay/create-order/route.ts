@@ -177,6 +177,7 @@ export async function POST(request: Request) {
       const productPacks = Array.isArray(product.packOptions) ? product.packOptions : []
       let resolvedPackLabel = ""
       let pricingSource: { price: number; discountPrice?: number | null } = product
+      let productForShipping = product
 
       if (productPacks.length > 0) {
         if (!item.selectedPack) {
@@ -200,6 +201,16 @@ export async function POST(request: Request) {
         }
         resolvedPackLabel = matchedPack.label
         pricingSource = matchedPack
+        productForShipping = {
+          ...product,
+          price: matchedPack.price,
+          discountPrice: matchedPack.discountPrice ?? null,
+          length: matchedPack.length ?? product.length,
+          width: matchedPack.width ?? product.width,
+          height: matchedPack.height ?? product.height,
+          actualWeight: matchedPack.actualWeight ?? product.actualWeight,
+          weightUnit: matchedPack.weightUnit ?? product.weightUnit,
+        }
         if (matchedPack.stock != null) {
           effectiveStock = Math.min(effectiveStock, matchedPack.stock)
         }
@@ -243,7 +254,7 @@ export async function POST(request: Request) {
         ...(resolvedColorName ? { cname: resolvedColorName } : {}),
       })
       itemsForShipping.push({
-        product,
+        product: productForShipping,
         quantity: item.quantity,
       })
     }
