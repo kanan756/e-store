@@ -19,6 +19,7 @@ import { useSession } from "next-auth/react"
 import { z } from "zod"
 import { useCart } from "@/context/cart-context"
 import { formatPrice } from "@/lib/format"
+import { CHECKOUT_PHONE_REGEX, sanitizePhoneDigits } from "@/lib/sanitize"
 import Script from "next/script"
 import BackButton from "@/components/BackButton"
 import ClaspoLoader from "@/components/ClaspoLoader"
@@ -100,7 +101,10 @@ const checkoutSchema = z.object({
   firstName: z.string().trim().min(1, "First name is required.").max(50),
   lastName: z.string().trim().min(1, "Last name is required.").max(50),
   email: z.string().trim().email("Enter a valid email address.").max(254),
-  phone: z.string().trim().min(6, "Enter a valid phone number.").max(20),
+  phone: z
+    .string()
+    .trim()
+    .regex(CHECKOUT_PHONE_REGEX, "Please enter a valid 10-digit phone number."),
   address1: z.string().trim().min(5, "Enter a complete address.").max(200),
   city: z.string().trim().min(2, "City is required.").max(100),
   province: z.string().trim().min(2, "State is required.").max(100),
@@ -130,6 +134,7 @@ export default function CheckoutClient() {
   const [loading, setLoading] = useState(false)
   const isSubmitting = useRef(false)
   const [error, setError] = useState("")
+  const [phoneTouched, setPhoneTouched] = useState(false)
   const [saveInfo, setSaveInfo] = useState(false)
 
   // Delhivery Shipping Calculation State
@@ -166,6 +171,7 @@ export default function CheckoutClient() {
         const parsed = JSON.parse(saved)
         setForm({
           ...parsed,
+          phone: sanitizePhoneDigits(String(parsed.phone || "")),
           postalCode: parsed.postalCode || savedPincode,
         })
         setSaveInfo(true)
@@ -256,8 +262,17 @@ export default function CheckoutClient() {
 
 
 
-  const set = (field: keyof FormData) => (e: ChangeEvent<HTMLInputElement>) =>
-    setForm((f) => ({ ...f, [field]: e.target.value }))
+  const set = (field: keyof FormData) => (e: ChangeEvent<HTMLInputElement>) => {
+    const value = field === "phone" ? sanitizePhoneDigits(e.target.value) : e.target.value
+    setForm((f) => ({ ...f, [field]: value }))
+  }
+
+  const phoneError =
+    form.phone.length > 0 && !CHECKOUT_PHONE_REGEX.test(form.phone)
+      ? "Enter a valid 10-digit phone number (digits 0-9 only)."
+      : phoneTouched && form.phone.length === 0
+      ? "Phone number is required (10 digits)."
+      : undefined
 
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
@@ -524,7 +539,20 @@ export default function CheckoutClient() {
 
               <div className="fields-2col" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 18, marginBottom: 18 }}>
                 <Field label="Email Address" type="email" placeholder="you@example.com" value={form.email} onChange={set("email")} required maxLength={254} />
-                <Field label="Phone Number" type="tel" placeholder="+1 555 000 0000" value={form.phone} onChange={set("phone")} required maxLength={20} />
+                <Field
+                  label="Phone Number"
+                  type="tel"
+                  inputMode="numeric"
+                  pattern="[0-9]{10}"
+                  title="Please enter a 10-digit phone number"
+                  placeholder="1234567890"
+                  value={form.phone}
+                  onChange={set("phone")}
+                  onBlur={() => setPhoneTouched(true)}
+                  error={phoneError}
+                  required
+                  maxLength={10}
+                />
               </div>
 
               <div style={{ marginBottom: 18 }}>
@@ -692,13 +720,29 @@ export default function CheckoutClient() {
 
 // ── Reusable field ─────────────────────────────────────────────────────────────
 function Field({
-  label, placeholder, value, onChange, type = "text", required = false, maxLength,
+  label,
+  placeholder,
+  value,
+  onChange,
+  onBlur,
+  type = "text",
+  inputMode,
+  pattern,
+  title,
+  error,
+  required = false,
+  maxLength,
 }: {
   label: string
   placeholder?: string
   value: string
   onChange: (e: ChangeEvent<HTMLInputElement>) => void
+  onBlur?: () => void
   type?: string
+  inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"]
+  pattern?: string
+  title?: string
+  error?: string
   required?: boolean
   maxLength?: number
 }) {
@@ -707,14 +751,24 @@ function Field({
       <label className="form-label">{label}</label>
       <input
         type={type}
+        inputMode={inputMode}
+        pattern={pattern}
+        title={title}
         className="form-input"
         placeholder={placeholder}
         value={value}
         onChange={onChange}
+        onBlur={onBlur}
         required={required}
         maxLength={maxLength}
         autoComplete="on"
+        aria-invalid={Boolean(error)}
       />
+      {error && (
+        <span style={{ display: "block", marginTop: 6, fontSize: 12, fontWeight: 600, color: "#DC2626" }}>
+          {error}
+        </span>
+      )}
     </div>
   )
 }

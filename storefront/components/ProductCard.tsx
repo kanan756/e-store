@@ -342,7 +342,7 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
               <>
                 <StarIcon />
                 <span style={{ fontSize: "11.5px", fontWeight: 700, color: "#17191C" }}>
-                  {averageRating.toFixed(1)} ({reviewCount})
+                  {averageRating.toFixed(1)}
                 </span>
               </>
             ) : (

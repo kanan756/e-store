@@ -14,6 +14,7 @@ import {
 } from "@/lib/sheets"
 import { getEffectivePricing } from "@/lib/pricing"
 import { generateInvoiceToken } from "@/lib/invoice-token"
+import { CHECKOUT_PHONE_REGEX } from "@/lib/sanitize"
 
 export async function POST(request: Request) {
   try {
@@ -88,6 +89,14 @@ export async function POST(request: Request) {
       shipmentChargeableWeight,
       shipmentDimensions,
     } = orderDetails || {}
+
+    const cleanPhoneNumber = String(phoneNumber || "").trim()
+    if (!CHECKOUT_PHONE_REGEX.test(cleanPhoneNumber)) {
+      return NextResponse.json(
+        { error: "Please enter a valid 10-digit phone number." },
+        { status: 400 }
+      )
+    }
 
     const orderId = `ORD-${Date.now()}`
 

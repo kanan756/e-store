@@ -4,7 +4,7 @@ import { z } from "zod"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { getEffectivePricing } from "@/lib/pricing"
-import { stripEmoji } from "@/lib/sanitize"
+import { CHECKOUT_PHONE_REGEX, stripEmoji } from "@/lib/sanitize"
 import {
   calculateDelhiveryShippingRate,
   isValidPincode,
@@ -16,7 +16,10 @@ const razorpayOrderSchema = z.object({
   email: z.string().email(),
   deliveryPincode: z.string().trim().min(6).max(6),
   shippingAddress: z.string().optional(),
-  phoneNumber: z.string().optional(),
+  phoneNumber: z
+    .string()
+    .trim()
+    .regex(CHECKOUT_PHONE_REGEX, "Please enter a valid 10-digit phone number."),
   items: z.array(
     z.object({
       handle: z.string().min(1),
