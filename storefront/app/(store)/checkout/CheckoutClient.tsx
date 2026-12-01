@@ -149,11 +149,18 @@ export default function CheckoutClient() {
     }
   }, [status, router, syncCart])
 
+  const userStorageScope = (session?.user as any)?.id || session?.user?.email?.toLowerCase() || null
+  const savedInfoStorageKey = userStorageScope ? `claspo_saved_checkout_${userStorageScope}` : null
+
   // Load saved address or prefill from user session & prefill delivery pincode from Cart
   useEffect(() => {
     try {
       const savedPincode = sessionStorage.getItem("claspo_delivery_pincode") || localStorage.getItem("claspo_delivery_pincode") || ""
-      const saved = localStorage.getItem("clientStore_savedInfo")
+      const saved = savedInfoStorageKey ? localStorage.getItem(savedInfoStorageKey) : null
+      // Clean up legacy unscoped saved checkout info so it never leaks across accounts
+      if (localStorage.getItem("clientStore_savedInfo")) {
+        localStorage.removeItem("clientStore_savedInfo")
+      }
       if (saved) {
         const parsed = JSON.parse(saved)
         setForm({
@@ -173,7 +180,7 @@ export default function CheckoutClient() {
         }))
       }
     } catch {}
-  }, [session])
+  }, [session, savedInfoStorageKey])
 
   // Live Delhivery rate calculation when a valid 6-digit PIN code is present
   useEffect(() => {
@@ -271,10 +278,12 @@ export default function CheckoutClient() {
 
         const details = parsed.data
 
-        if (saveInfo) {
-          localStorage.setItem("clientStore_savedInfo", JSON.stringify(details))
-        } else {
-          localStorage.removeItem("clientStore_savedInfo")
+        if (savedInfoStorageKey) {
+          if (saveInfo) {
+            localStorage.setItem(savedInfoStorageKey, JSON.stringify(details))
+          } else {
+            localStorage.removeItem(savedInfoStorageKey)
+          }
         }
 
         if (shippingLoading) {

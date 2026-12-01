@@ -236,6 +236,16 @@ export async function clearDeviceActivities(userId?: string): Promise<void> {
 export function setupCrossTabLogoutListener(onLogout?: () => void): () => void {
   if (typeof window === "undefined") return () => {}
 
+  const clearTabSessionKeys = () => {
+    try {
+      sessionStorage.removeItem("claspo_customer_nav_history")
+      sessionStorage.removeItem("invoice_token")
+      sessionStorage.removeItem("claspo_delivery_pincode")
+      localStorage.removeItem("claspo_delivery_pincode")
+      localStorage.removeItem("clientStore_savedInfo")
+    } catch {}
+  }
+
   let channel: BroadcastChannel | null = null
   try {
     if (typeof BroadcastChannel !== "undefined") {
@@ -243,6 +253,7 @@ export function setupCrossTabLogoutListener(onLogout?: () => void): () => void {
       channel.onmessage = (event) => {
         if (event?.data?.type === "CLASPO_CUSTOMER_LOGOUT") {
           void clearDeviceActivities(event.data.userId)
+          clearTabSessionKeys()
           if (onLogout) onLogout()
         }
       }
@@ -256,9 +267,11 @@ export function setupCrossTabLogoutListener(onLogout?: () => void): () => void {
       try {
         const data = JSON.parse(e.newValue)
         void clearDeviceActivities(data.userId)
+        clearTabSessionKeys()
         if (onLogout) onLogout()
       } catch {
         void clearDeviceActivities()
+        clearTabSessionKeys()
       }
     }
   }

@@ -19,8 +19,6 @@
 
 import { google } from "googleapis"
 import { cache } from "react"
-import fs from "fs"
-import path from "path"
 import { Category, DEFAULT_CLASPO_CATEGORIES, DEFAULT_CATEGORY_NAMES } from "./categories"
 
 // ── Rate Limiting / Caching ───────────────────────────────────────────────────
@@ -697,84 +695,39 @@ export async function ensureAllSheetsInitialized(): Promise<void> {
   return dbInitPromise
 }
 
-// ── Local Fallback Stores (used when offline/local without sheets creds) ────────
-const LOCAL_USERS_FILE = path.join(process.cwd(), ".users_store.json")
-const LOCAL_ORDERS_FILE = path.join(process.cwd(), ".orders_store.json")
-const LOCAL_ORDER_HISTORY_FILE = path.join(process.cwd(), ".order_history_store.json")
-const LOCAL_RESET_FILE = path.join(process.cwd(), ".reset_store.json")
-
-// In-memory fallback for user activity when Google Sheets is offline (never write to disk/JSON file)
-const inMemoryActivities: UserActivityRecord[] = []
-
-function loadLocalFile<T>(filePath: string): T[] {
-  try {
-    if (fs.existsSync(filePath)) {
-      const data = fs.readFileSync(filePath, "utf-8")
-      return JSON.parse(data)
-    }
-  } catch {
-    // ignore
-  }
-  return []
-}
-
-function saveLocalFile<T>(filePath: string, data: T[]): void {
-  try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8")
-  } catch {
-    // ignore
-  }
-}
-
-// ── Users / Customer Management ───────────────────────────────────────────────
+// ── Users / Customer Management (Google Sheets) ───────────────────────────────
 export async function getAllUsers(): Promise<User[]> {
-  const localList = loadLocalFile<User>(LOCAL_USERS_FILE)
   if (!isSheetsConfigured()) {
-    return localList
+    return []
   }
 
-  try {
-    await ensureAllSheetsInitialized()
-    const auth = getAuth()
-    const sheets = google.sheets({ version: "v4", auth })
-    const spreadsheetId = getSheetId()
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
 
-    const res = await sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: "Users!A2:K",
-    })
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "Users!A2:K",
+  })
 
-    const rows = res.data.values ?? []
-    const sheetUsers: User[] = rows
-      .map((r, i) => ({
-        rowIndex: i + 2,
-        userId: r[0] ?? "",
-        fullName: r[1] ?? "",
-        username: r[2] ?? "",
-        phoneNumber: r[3] ?? "",
-        email: (r[4] ?? "").toLowerCase(),
-        passwordHash: r[5] ?? "",
-        provider: (r[6] ?? "credentials") as "credentials" | "google",
-        profileImage: r[7] ?? "",
-        emailVerified: r[8] ?? "",
-        createdAt: r[9] ?? "",
-        updatedAt: r[10] ?? "",
-      }))
-      .filter((u) => u.userId !== "")
-
-    // Merge any local user not yet synced
-    const sheetIds = new Set(sheetUsers.map((u) => u.userId))
-    const merged = [...sheetUsers]
-    for (const loc of localList) {
-      if (!sheetIds.has(loc.userId)) {
-        merged.push(loc)
-      }
-    }
-    return merged
-  } catch (err) {
-    console.error("Error reading Users sheet:", err)
-    return localList
-  }
+  const rows = res.data.values ?? []
+  return rows
+    .map((r, i) => ({
+      rowIndex: i + 2,
+      userId: r[0] ?? "",
+      fullName: r[1] ?? "",
+      username: r[2] ?? "",
+      phoneNumber: r[3] ?? "",
+      email: (r[4] ?? "").toLowerCase(),
+      passwordHash: r[5] ?? "",
+      provider: (r[6] ?? "credentials") as "credentials" | "google",
+      profileImage: r[7] ?? "",
+      emailVerified: r[8] ?? "",
+      createdAt: r[9] ?? "",
+      updatedAt: r[10] ?? "",
+    }))
+    .filter((u) => u.userId !== "")
 }
 
 export async function getUserByEmail(email: string): Promise<User | null> {
@@ -795,106 +748,84 @@ export async function getUserById(userId: string): Promise<User | null> {
 }
 
 export async function appendUser(user: Omit<User, "rowIndex">): Promise<User> {
-  const newUser: User = { ...user }
-  const localList = loadLocalFile<User>(LOCAL_USERS_FILE)
-  localList.push(newUser)
-  saveLocalFile(LOCAL_USERS_FILE, localList)
-
-  if (isSheetsConfigured()) {
-    try {
-      await ensureAllSheetsInitialized()
-      const auth = getAuth()
-      const sheets = google.sheets({ version: "v4", auth })
-      const spreadsheetId = getSheetId()
-
-      await sheets.spreadsheets.values.append({
-        spreadsheetId,
-        range: "Users!A:K",
-        valueInputOption: "RAW",
-        requestBody: {
-          values: [
-            [
-              newUser.userId,
-              newUser.fullName,
-              newUser.username,
-              newUser.phoneNumber,
-              newUser.email.toLowerCase(),
-              newUser.passwordHash,
-              newUser.provider,
-              newUser.profileImage || "",
-              newUser.emailVerified || "",
-              newUser.createdAt,
-              newUser.updatedAt,
-            ],
-          ],
-        },
-      })
-    } catch (err) {
-      console.error("Error appending to Users sheet:", err)
-    }
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
   }
+
+  const newUser: User = { ...user, email: user.email.toLowerCase() }
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "Users!A:K",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          newUser.userId,
+          newUser.fullName,
+          newUser.username,
+          newUser.phoneNumber,
+          newUser.email,
+          newUser.passwordHash,
+          newUser.provider,
+          newUser.profileImage || "",
+          newUser.emailVerified || "",
+          newUser.createdAt,
+          newUser.updatedAt,
+        ],
+      ],
+    },
+  })
 
   return newUser
 }
 
 export async function updateUser(userId: string, updates: Partial<User>): Promise<boolean> {
-  let updated = false
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+
   const now = new Date().toISOString()
-
-  const localList = loadLocalFile<User>(LOCAL_USERS_FILE)
-  const idx = localList.findIndex((u) => u.userId === userId)
-  if (idx !== -1) {
-    localList[idx] = { ...localList[idx], ...updates, updatedAt: now }
-    saveLocalFile(LOCAL_USERS_FILE, localList)
-    updated = true
+  await ensureAllSheetsInitialized()
+  const users = await getAllUsers()
+  const target = users.find((u) => u.userId === userId)
+  if (!target || !target.rowIndex) {
+    return false
   }
 
-  if (isSheetsConfigured()) {
-    try {
-      await ensureAllSheetsInitialized()
-      const users = await getAllUsers()
-      const target = users.find((u) => u.userId === userId)
-      if (target && target.rowIndex) {
-        const auth = getAuth()
-        const sheets = google.sheets({ version: "v4", auth })
-        const spreadsheetId = getSheetId()
-        const merged: User = { ...target, ...updates, updatedAt: now }
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const merged: User = { ...target, ...updates, updatedAt: now }
 
-        await sheets.spreadsheets.values.update({
-          spreadsheetId,
-          range: `Users!A${target.rowIndex}:K${target.rowIndex}`,
-          valueInputOption: "RAW",
-          requestBody: {
-            values: [
-              [
-                merged.userId,
-                merged.fullName,
-                merged.username,
-                merged.phoneNumber,
-                merged.email.toLowerCase(),
-                merged.passwordHash,
-                merged.provider,
-                merged.profileImage || "",
-                merged.emailVerified || "",
-                merged.createdAt,
-                merged.updatedAt,
-              ],
-            ],
-          },
-        })
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `Users!A${target.rowIndex}:K${target.rowIndex}`,
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          merged.userId,
+          merged.fullName,
+          merged.username,
+          merged.phoneNumber,
+          merged.email.toLowerCase(),
+          merged.passwordHash,
+          merged.provider,
+          merged.profileImage || "",
+          merged.emailVerified || "",
+          merged.createdAt,
+          merged.updatedAt,
+        ],
+      ],
+    },
+  })
 
-        if (idx === -1) {
-          localList.push(merged)
-          saveLocalFile(LOCAL_USERS_FILE, localList)
-        }
-        return true
-      }
-    } catch (err) {
-      console.error("Error updating Users sheet:", err)
-    }
-  }
-
-  return updated
+  return true
 }
 
 // Backward compatibility function aliases for Customer naming
@@ -948,12 +879,6 @@ export async function logUserActivity(
     createdAt,
   }
 
-  // Store in memory (ring buffer, capped at 200 items, NEVER on disk/JSON)
-  inMemoryActivities.push(record)
-  if (inMemoryActivities.length > 200) {
-    inMemoryActivities.shift()
-  }
-
   if (isSheetsConfigured()) {
     try {
       await ensureAllSheetsInitialized()
@@ -978,9 +903,8 @@ export async function logUserActivity(
 }
 
 export async function getUserActivities(userId: string): Promise<UserActivityRecord[]> {
-  const fallbackList = inMemoryActivities.filter((a) => a.userId === userId)
   if (!isSheetsConfigured()) {
-    return fallbackList
+    return []
   }
 
   try {
@@ -1007,7 +931,7 @@ export async function getUserActivities(userId: string): Promise<UserActivityRec
       .filter((a) => a.userId === userId)
   } catch (err) {
     console.error("Error fetching user activities:", err)
-    return fallbackList
+    return []
   }
 }
 
@@ -1015,39 +939,33 @@ export async function getUserActivities(userId: string): Promise<UserActivityRec
 export async function appendPasswordReset(
   record: Omit<PasswordResetRecord, "rowIndex">
 ): Promise<PasswordResetRecord> {
-  const localList = loadLocalFile<PasswordResetRecord>(LOCAL_RESET_FILE)
-  localList.push(record)
-  saveLocalFile(LOCAL_RESET_FILE, localList)
-
-  if (isSheetsConfigured()) {
-    try {
-      await ensureAllSheetsInitialized()
-      const auth = getAuth()
-      const sheets = google.sheets({ version: "v4", auth })
-      const spreadsheetId = getSheetId()
-
-      await sheets.spreadsheets.values.append({
-        spreadsheetId,
-        range: "Password Reset!A:G",
-        valueInputOption: "RAW",
-        requestBody: {
-          values: [
-            [
-              record.resetId,
-              record.userId,
-              record.email.toLowerCase(),
-              record.tokenHash,
-              record.expiresAt,
-              record.used,
-              record.createdAt,
-            ],
-          ],
-        },
-      })
-    } catch (err) {
-      console.error("Error appending to Password Reset sheet:", err)
-    }
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
   }
+
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "Password Reset!A:G",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          record.resetId,
+          record.userId,
+          record.email.toLowerCase(),
+          record.tokenHash,
+          record.expiresAt,
+          record.used,
+          record.createdAt,
+        ],
+      ],
+    },
+  })
 
   return record
 }
@@ -1056,90 +974,69 @@ export async function getPasswordResetByTokenHash(
   tokenHash: string,
   email?: string
 ): Promise<PasswordResetRecord | null> {
-  const cleanEmail = email ? email.trim().toLowerCase() : undefined
-  const localList = loadLocalFile<PasswordResetRecord>(LOCAL_RESET_FILE)
-  const localMatch = localList.find(
-    (r) => r.tokenHash === tokenHash && (!cleanEmail || r.email.toLowerCase() === cleanEmail) && r.used !== "true"
-  )
-
   if (!isSheetsConfigured()) {
-    return localMatch || null
+    return null
   }
 
-  try {
-    await ensureAllSheetsInitialized()
-    const auth = getAuth()
-    const sheets = google.sheets({ version: "v4", auth })
-    const spreadsheetId = getSheetId()
+  const cleanEmail = email ? email.trim().toLowerCase() : undefined
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
 
-    const res = await sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: "Password Reset!A2:G",
-    })
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "Password Reset!A2:G",
+  })
 
-    const rows = res.data.values ?? []
-    const sheetRecords: PasswordResetRecord[] = rows.map((r, i) => ({
-      rowIndex: i + 2,
-      resetId: r[0] ?? "",
-      userId: r[1] ?? "",
-      email: (r[2] ?? "").toLowerCase(),
-      tokenHash: r[3] ?? "",
-      expiresAt: r[4] ?? "",
-      used: r[5] ?? "false",
-      createdAt: r[6] ?? "",
-    }))
+  const rows = res.data.values ?? []
+  const sheetRecords: PasswordResetRecord[] = rows.map((r, i) => ({
+    rowIndex: i + 2,
+    resetId: r[0] ?? "",
+    userId: r[1] ?? "",
+    email: (r[2] ?? "").toLowerCase(),
+    tokenHash: r[3] ?? "",
+    expiresAt: r[4] ?? "",
+    used: r[5] ?? "false",
+    createdAt: r[6] ?? "",
+  }))
 
-    const match = sheetRecords.find(
+  return (
+    sheetRecords.find(
       (r) => r.tokenHash === tokenHash && (!cleanEmail || r.email.toLowerCase() === cleanEmail) && r.used !== "true"
-    )
-
-    return match || localMatch || null
-  } catch (err) {
-    console.error("Error reading Password Reset sheet:", err)
-    return localMatch || null
-  }
+    ) || null
+  )
 }
 
 export async function markPasswordResetAsUsed(resetId: string): Promise<boolean> {
-  let updated = false
-  const localList = loadLocalFile<PasswordResetRecord>(LOCAL_RESET_FILE)
-  const idx = localList.findIndex((r) => r.resetId === resetId)
-  if (idx !== -1) {
-    localList[idx].used = "true"
-    saveLocalFile(LOCAL_RESET_FILE, localList)
-    updated = true
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
   }
 
-  if (isSheetsConfigured()) {
-    try {
-      await ensureAllSheetsInitialized()
-      const auth = getAuth()
-      const sheets = google.sheets({ version: "v4", auth })
-      const spreadsheetId = getSheetId()
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
 
-      const res = await sheets.spreadsheets.values.get({
-        spreadsheetId,
-        range: "Password Reset!A2:G",
-      })
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "Password Reset!A2:G",
+  })
 
-      const rows = res.data.values ?? []
-      const rowIndex = rows.findIndex((r) => r[0] === resetId)
-      if (rowIndex !== -1) {
-        const targetRow = rowIndex + 2
-        await sheets.spreadsheets.values.update({
-          spreadsheetId,
-          range: `Password Reset!F${targetRow}`,
-          valueInputOption: "RAW",
-          requestBody: { values: [["true"]] },
-        })
-        return true
-      }
-    } catch (err) {
-      console.error("Error marking Password Reset as used:", err)
-    }
+  const rows = res.data.values ?? []
+  const rowIndex = rows.findIndex((r) => r[0] === resetId)
+  if (rowIndex !== -1) {
+    const targetRow = rowIndex + 2
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `Password Reset!F${targetRow}`,
+      valueInputOption: "RAW",
+      requestBody: { values: [["true"]] },
+    })
+    return true
   }
 
-  return updated
+  return false
 }
 
 // ── Orders Management (Sheet 2: Orders) ───────────────────────────────────────
@@ -1197,9 +1094,8 @@ export const NEXT_ACTION_LABELS: Record<string, string> = {
 
 // ── Order Status History Management ───────────────────────────────────────────
 export async function getOrderStatusHistory(orderId?: string): Promise<OrderStatusHistoryItem[]> {
-  const localHistory = loadLocalFile<OrderStatusHistoryItem>(LOCAL_ORDER_HISTORY_FILE)
   if (!isSheetsConfigured()) {
-    return orderId ? localHistory.filter((h) => h.orderId === orderId) : localHistory
+    return []
   }
 
   try {
@@ -1214,7 +1110,7 @@ export async function getOrderStatusHistory(orderId?: string): Promise<OrderStat
     })
 
     const rows = res.data.values ?? []
-    const sheetHistory: OrderStatusHistoryItem[] = rows
+    const list: OrderStatusHistoryItem[] = rows
       .filter((r) => r[0])
       .map((r, i) => ({
         rowIndex: i + 2,
@@ -1227,11 +1123,10 @@ export async function getOrderStatusHistory(orderId?: string): Promise<OrderStat
         remarks: r[6] ?? "",
       }))
 
-    const list = sheetHistory.length > 0 ? sheetHistory : localHistory
     return orderId ? list.filter((h) => h.orderId === orderId) : list
   } catch (err) {
     console.error("Error reading OrderStatusHistory sheet:", err)
-    return orderId ? localHistory.filter((h) => h.orderId === orderId) : localHistory
+    return []
   }
 }
 
@@ -1239,39 +1134,33 @@ export async function appendOrderStatusHistory(
   item: Omit<OrderStatusHistoryItem, "rowIndex">
 ): Promise<OrderStatusHistoryItem> {
   const historyItem: OrderStatusHistoryItem = { ...item }
-  const localHistory = loadLocalFile<OrderStatusHistoryItem>(LOCAL_ORDER_HISTORY_FILE)
-  localHistory.push(historyItem)
-  saveLocalFile(LOCAL_ORDER_HISTORY_FILE, localHistory)
-
-  if (isSheetsConfigured()) {
-    try {
-      await ensureAllSheetsInitialized()
-      const auth = getAuth()
-      const sheets = google.sheets({ version: "v4", auth })
-      const spreadsheetId = getSheetId()
-
-      await sheets.spreadsheets.values.append({
-        spreadsheetId,
-        range: "OrderStatusHistory!A:G",
-        valueInputOption: "RAW",
-        requestBody: {
-          values: [
-            [
-              historyItem.historyId,
-              historyItem.orderId,
-              historyItem.previousStatus,
-              historyItem.newStatus,
-              historyItem.changedAt,
-              historyItem.changedBy,
-              historyItem.remarks || "",
-            ],
-          ],
-        },
-      })
-    } catch (err) {
-      console.error("Error appending to OrderStatusHistory sheet:", err)
-    }
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
   }
+
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "OrderStatusHistory!A:G",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          historyItem.historyId,
+          historyItem.orderId,
+          historyItem.previousStatus,
+          historyItem.newStatus,
+          historyItem.changedAt,
+          historyItem.changedBy,
+          historyItem.remarks || "",
+        ],
+      ],
+    },
+  })
 
   return historyItem
 }
@@ -1328,55 +1217,49 @@ export async function transitionOrderStatus(params: {
   else if (newStatus === "Shipping") timestampUpdates.shippingAt = now
   else if (newStatus === "Collected by Customer") timestampUpdates.collectedAt = now
 
-  // Local fallback update
-  const localOrders = loadLocalFile<Order>(LOCAL_ORDERS_FILE)
-  const localIdx = localOrders.findIndex((o) => o.orderId === orderId)
-  let updatedOrderRecord: Order = { ...match, ...timestampUpdates }
-  if (localIdx !== -1) {
-    localOrders[localIdx] = { ...localOrders[localIdx], ...timestampUpdates }
-    updatedOrderRecord = localOrders[localIdx]
-    saveLocalFile(LOCAL_ORDERS_FILE, localOrders)
+  if (!isSheetsConfigured() || !match.rowIndex) {
+    return { success: false, error: "Google Sheets database is not configured or order row is missing." }
   }
 
+  const updatedOrderRecord: Order = { ...match, ...timestampUpdates }
+
   // Google Sheets database update
-  if (isSheetsConfigured() && match.rowIndex) {
-    try {
-      await ensureAllSheetsInitialized()
-      const auth = getAuth()
-      const sheets = google.sheets({ version: "v4", auth })
-      const spreadsheetId = getSheetId()
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
 
-      const batchData: Array<{ range: string; values: string[][] }> = [
-        { range: `Orders!O${match.rowIndex}`, values: [[newStatus]] },
-        { range: `Orders!R${match.rowIndex}`, values: [[now]] },
-        { range: `Orders!Z${match.rowIndex}:AA${match.rowIndex}`, values: [[now, changedBy]] },
-      ]
+    const batchData: Array<{ range: string; values: string[][] }> = [
+      { range: `Orders!O${match.rowIndex}`, values: [[newStatus]] },
+      { range: `Orders!R${match.rowIndex}`, values: [[now]] },
+      { range: `Orders!Z${match.rowIndex}:AA${match.rowIndex}`, values: [[now, changedBy]] },
+    ]
 
-      if (newStatus === "Accepted") {
-        batchData.push({ range: `Orders!S${match.rowIndex}`, values: [[now]] })
-      } else if (newStatus === "Rejected") {
-        batchData.push({ range: `Orders!T${match.rowIndex}:U${match.rowIndex}`, values: [[now, rejectionReason || ""]] })
-      } else if (newStatus === "Packing") {
-        batchData.push({ range: `Orders!V${match.rowIndex}`, values: [[now]] })
-      } else if (newStatus === "Ready to Ship") {
-        batchData.push({ range: `Orders!W${match.rowIndex}`, values: [[now]] })
-      } else if (newStatus === "Shipping") {
-        batchData.push({ range: `Orders!X${match.rowIndex}`, values: [[now]] })
-      } else if (newStatus === "Collected by Customer") {
-        batchData.push({ range: `Orders!Y${match.rowIndex}`, values: [[now]] })
-      }
-
-      await sheets.spreadsheets.values.batchUpdate({
-        spreadsheetId,
-        requestBody: {
-          valueInputOption: "RAW",
-          data: batchData,
-        },
-      })
-    } catch (err: any) {
-      console.error("Failed to update order status in Google Sheets:", err)
-      return { success: false, error: err.message || "Failed to update order in database" }
+    if (newStatus === "Accepted") {
+      batchData.push({ range: `Orders!S${match.rowIndex}`, values: [[now]] })
+    } else if (newStatus === "Rejected") {
+      batchData.push({ range: `Orders!T${match.rowIndex}:U${match.rowIndex}`, values: [[now, rejectionReason || ""]] })
+    } else if (newStatus === "Packing") {
+      batchData.push({ range: `Orders!V${match.rowIndex}`, values: [[now]] })
+    } else if (newStatus === "Ready to Ship") {
+      batchData.push({ range: `Orders!W${match.rowIndex}`, values: [[now]] })
+    } else if (newStatus === "Shipping") {
+      batchData.push({ range: `Orders!X${match.rowIndex}`, values: [[now]] })
+    } else if (newStatus === "Collected by Customer") {
+      batchData.push({ range: `Orders!Y${match.rowIndex}`, values: [[now]] })
     }
+
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: {
+        valueInputOption: "RAW",
+        data: batchData,
+      },
+    })
+  } catch (err: any) {
+    console.error("Failed to update order status in Google Sheets:", err)
+    return { success: false, error: err.message || "Failed to update order in database" }
   }
 
   // Create immutable OrderStatusHistory record
@@ -1513,83 +1396,77 @@ export async function appendOrder(orderData: {
     shippingCalculationDate: orderData.shippingCalculationDate || (orderData.deliveryPincode ? now : ""),
   }
 
-  const localOrders = loadLocalFile<Order>(LOCAL_ORDERS_FILE)
-  localOrders.push(orderRecord)
-  saveLocalFile(LOCAL_ORDERS_FILE, localOrders)
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
 
-  if (isSheetsConfigured()) {
-    try {
-      await ensureAllSheetsInitialized()
-      const auth = getAuth()
-      const sheets = google.sheets({ version: "v4", auth })
-      const spreadsheetId = getSheetId()
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
 
-      await sheets.spreadsheets.values.append({
-        spreadsheetId,
-        range: "Orders!A:AG",
-        valueInputOption: "RAW",
-        requestBody: {
-          values: [
-            [
-              orderRecord.orderId,
-              orderRecord.userId,
-              orderRecord.orderNumber,
-              orderRecord.customerName,
-              orderRecord.email,
-              orderRecord.phoneNumber,
-              orderRecord.shippingAddress,
-              orderRecord.items,
-              orderRecord.subtotal,
-              orderRecord.shippingCharge,
-              orderRecord.discount,
-              orderRecord.totalAmount,
-              orderRecord.paymentMethod,
-              orderRecord.paymentStatus,
-              orderRecord.orderStatus,
-              orderRecord.transactionId,
-              orderRecord.createdAt,
-              orderRecord.updatedAt,
-              "", // acceptedAt
-              "", // rejectedAt
-              "", // rejectionReason
-              "", // packingAt
-              "", // readyToShipAt
-              "", // shippingAt
-              "", // collectedAt
-              now, // lastStatusUpdatedAt
-              "Customer", // lastStatusUpdatedBy
-              orderRecord.deliveryPincode || "",
-              orderRecord.shippingProvider || "Delhivery",
-              orderRecord.shipmentActualWeight != null ? orderRecord.shipmentActualWeight : "",
-              orderRecord.shipmentChargeableWeight != null ? orderRecord.shipmentChargeableWeight : "",
-              orderRecord.shipmentDimensions || "",
-              orderRecord.shippingCalculationDate || "",
-            ],
-          ],
-        },
-      })
-      invalidateOrdersCache()
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "Orders!A:AG",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          orderRecord.orderId,
+          orderRecord.userId,
+          orderRecord.orderNumber,
+          orderRecord.customerName,
+          orderRecord.email,
+          orderRecord.phoneNumber,
+          orderRecord.shippingAddress,
+          orderRecord.items,
+          orderRecord.subtotal,
+          orderRecord.shippingCharge,
+          orderRecord.discount,
+          orderRecord.totalAmount,
+          orderRecord.paymentMethod,
+          orderRecord.paymentStatus,
+          orderRecord.orderStatus,
+          orderRecord.transactionId,
+          orderRecord.createdAt,
+          orderRecord.updatedAt,
+          "", // acceptedAt
+          "", // rejectedAt
+          "", // rejectionReason
+          "", // packingAt
+          "", // readyToShipAt
+          "", // shippingAt
+          "", // collectedAt
+          now, // lastStatusUpdatedAt
+          "Customer", // lastStatusUpdatedBy
+          orderRecord.deliveryPincode || "",
+          orderRecord.shippingProvider || "Delhivery",
+          orderRecord.shipmentActualWeight != null ? orderRecord.shipmentActualWeight : "",
+          orderRecord.shipmentChargeableWeight != null ? orderRecord.shipmentChargeableWeight : "",
+          orderRecord.shipmentDimensions || "",
+          orderRecord.shippingCalculationDate || "",
+        ],
+      ],
+    },
+  })
+  invalidateOrdersCache()
 
-      await appendOrderStatusHistory({
-        historyId: `HST-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        orderId: orderRecord.orderId,
-        previousStatus: "None",
-        newStatus: "Pending",
-        changedAt: now,
-        changedBy: orderRecord.customerName || "Customer",
-        remarks: "Customer placed order",
-      }).catch(() => {})
+  await appendOrderStatusHistory({
+    historyId: `HST-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    orderId: orderRecord.orderId,
+    previousStatus: "None",
+    newStatus: "Pending",
+    changedAt: now,
+    changedBy: orderRecord.customerName || "Customer",
+    remarks: "Customer placed order",
+  }).catch(() => {})
 
-      if (resolvedUserId) {
-        await logUserActivity(
-          resolvedUserId,
-          "ORDER_PLACED",
-          `Order ${orderNumber} placed for ${orderRecord.items}`
-        ).catch(() => {})
-      }
-    } catch (err) {
-      console.error("Error appending to Orders sheet:", err)
-    }
+  if (resolvedUserId) {
+    await logUserActivity(
+      resolvedUserId,
+      "ORDER_PLACED",
+      `Order ${orderNumber} placed for ${orderRecord.items}`
+    ).catch(() => {})
   }
 
   return orderId
@@ -1597,12 +1474,8 @@ export async function appendOrder(orderData: {
 
 export const getOrdersByEmail = withTTL(async (email: string): Promise<Order[]> => {
   const cleanEmail = email.trim().toLowerCase()
-  const localOrders = loadLocalFile<Order>(LOCAL_ORDERS_FILE).filter(
-    (o) => o.email.toLowerCase() === cleanEmail
-  )
-
   if (!isSheetsConfigured()) {
-    return localOrders
+    return []
   }
 
   try {
@@ -1683,14 +1556,13 @@ export const getOrdersByEmail = withTTL(async (email: string): Promise<Order[]> 
       })
   } catch (err) {
     console.error("Error reading Orders sheet:", err)
-    return localOrders
+    return []
   }
 })
 
 export const getOrdersByUserId = withTTL(async (userId: string): Promise<Order[]> => {
-  const localOrders = loadLocalFile<Order>(LOCAL_ORDERS_FILE).filter((o) => o.userId === userId)
   if (!isSheetsConfigured()) {
-    return localOrders
+    return []
   }
 
   try {
@@ -1749,14 +1621,13 @@ export const getOrdersByUserId = withTTL(async (userId: string): Promise<Order[]
       }))
   } catch (err) {
     console.error("Error fetching orders by userId:", err)
-    return localOrders
+    return []
   }
 })
 
 export const getAllOrders = withTTL(async (): Promise<Order[]> => {
-  const localOrders = loadLocalFile<Order>(LOCAL_ORDERS_FILE)
   if (!isSheetsConfigured()) {
-    return localOrders
+    return []
   }
 
   try {
@@ -1815,7 +1686,7 @@ export const getAllOrders = withTTL(async (): Promise<Order[]> => {
       }))
   } catch (err) {
     console.error("Error reading all orders:", err)
-    return localOrders
+    return []
   }
 })
 
@@ -1847,6 +1718,7 @@ export async function updateOrderStatus(
       values: [[status, comments, "", now]],
     },
   })
+  invalidateOrdersCache()
 }
 
 // ── Categories ────────────────────────────────────────────────────────────────
@@ -2597,33 +2469,37 @@ function parseBlogRow(r: string[], i: number): Blog {
   }
 }
 
-export const getBlogs = cache(
-  withTTL(async (publishedOnly = false): Promise<Blog[]> => {
-    if (!isSheetsConfigured()) {
-      return []
-    }
-    try {
-      await ensureAllSheetsInitialized()
-      const auth = getAuth()
-      const sheets = google.sheets({ version: "v4", auth })
-      const spreadsheetId = getSheetId()
+const fetchBlogsFromSheets = withTTL(async (publishedOnly = false): Promise<Blog[]> => {
+  if (!isSheetsConfigured()) {
+    return []
+  }
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
 
-      const res = await sheets.spreadsheets.values.get({
-        spreadsheetId,
-        range: "Blogs!A2:L",
-      })
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "Blogs!A2:L",
+    })
 
-      const rows = res.data.values ?? []
-      return rows
-        .map((r, i) => parseBlogRow(r as string[], i))
-        .filter((b) => b.title !== "")
-        .filter((b) => !publishedOnly || b.published)
-    } catch (err) {
-      console.warn("Failed to fetch blogs from Google Sheets:", err)
-      return []
-    }
-  })
-)
+    const rows = res.data.values ?? []
+    return rows
+      .map((r, i) => parseBlogRow(r as string[], i))
+      .filter((b) => b.title !== "")
+      .filter((b) => !publishedOnly || b.published)
+  } catch (err) {
+    console.warn("Failed to fetch blogs from Google Sheets:", err)
+    return []
+  }
+})
+
+export function invalidateBlogsCache() {
+  fetchBlogsFromSheets.invalidate()
+}
+
+export const getBlogs = cache(fetchBlogsFromSheets)
 
 export async function getBlogBySlug(slug: string): Promise<Blog | null> {
   const blogs = await getBlogs()
@@ -2671,6 +2547,9 @@ export async function appendBlog(blog: Omit<Blog, "rowIndex">): Promise<Blog> {
       },
     })
   }
+
+  // Invalidate blog cache on write
+  invalidateBlogsCache()
 
   return { ...blog, blogId, slug, publishDate, createdAt: now, updatedAt: now }
 }
@@ -2730,6 +2609,8 @@ export async function updateBlog(rowIndex: number, updates: Partial<Blog>): Prom
       ],
     },
   })
+
+  invalidateBlogsCache()
 }
 
 export async function deleteBlog(rowIndex: number): Promise<void> {
@@ -2761,6 +2642,8 @@ export async function deleteBlog(rowIndex: number): Promise<void> {
       ],
     },
   })
+
+  invalidateBlogsCache()
 }
 
 export async function updateBlogPublished(rowIndex: number, published: boolean): Promise<void> {
@@ -2782,6 +2665,8 @@ export async function updateBlogPublished(rowIndex: number, published: boolean):
       ],
     },
   })
+
+  invalidateBlogsCache()
 }
 
 // ── Inquiries ─────────────────────────────────────────────────────────────────
@@ -3034,7 +2919,6 @@ export async function appendVisitorEvent(event: VisitorEvent): Promise<void> {
 }
 
 // ── Inventory / Stock Transactions ────────────────────────────────────────────
-const LOCAL_STOCK_TX_FILE = path.join(process.cwd(), "data", "stock-transactions.json")
 
 export interface StockTransactionItem {
   transactionId: string
@@ -3078,8 +2962,7 @@ async function withStockLock<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export async function getStockTransactions(): Promise<StockTransactionItem[]> {
-  const localTxs = loadLocalFile<StockTransactionItem>(LOCAL_STOCK_TX_FILE)
-  if (!isSheetsConfigured()) return localTxs
+  if (!isSheetsConfigured()) return []
 
   try {
     await ensureAllSheetsInitialized()
@@ -3093,7 +2976,7 @@ export async function getStockTransactions(): Promise<StockTransactionItem[]> {
     })
 
     const rows = res.data.values ?? []
-    const sheetTxs: StockTransactionItem[] = rows
+    return rows
       .filter((r) => r[0])
       .map((r) => ({
         transactionId: r[0] ?? "",
@@ -3110,53 +2993,45 @@ export async function getStockTransactions(): Promise<StockTransactionItem[]> {
         status: r[11] ?? "completed",
         createdAt: r[12] ?? "",
       }))
-
-    return sheetTxs.length > 0 ? sheetTxs : localTxs
   } catch (err) {
     console.error("Failed to read Stock Transactions:", err)
-    return localTxs
+    return []
   }
 }
 
 async function appendStockTransactions(txs: StockTransactionItem[]): Promise<void> {
   if (txs.length === 0) return
-
-  const localTxs = loadLocalFile<StockTransactionItem>(LOCAL_STOCK_TX_FILE)
-  localTxs.push(...txs)
-  saveLocalFile(LOCAL_STOCK_TX_FILE, localTxs)
-
-  if (!isSheetsConfigured()) return
-  try {
-    await ensureAllSheetsInitialized()
-    const auth = getAuth()
-    const sheets = google.sheets({ version: "v4", auth })
-    const spreadsheetId = getSheetId()
-
-    await sheets.spreadsheets.values.append({
-      spreadsheetId,
-      range: "Stock Transactions!A:M",
-      valueInputOption: "RAW",
-      requestBody: {
-        values: txs.map((tx) => [
-          tx.transactionId,
-          tx.eventId,
-          tx.orderId,
-          tx.paymentId,
-          tx.productId,
-          tx.productName,
-          tx.colorName,
-          tx.action,
-          tx.quantity,
-          tx.previousStock,
-          tx.updatedStock,
-          tx.status,
-          tx.createdAt,
-        ]),
-      },
-    })
-  } catch (err) {
-    console.error("Failed to append Stock Transactions to Google Sheets:", err)
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
   }
+
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "Stock Transactions!A:M",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: txs.map((tx) => [
+        tx.transactionId,
+        tx.eventId,
+        tx.orderId,
+        tx.paymentId,
+        tx.productId,
+        tx.productName,
+        tx.colorName,
+        tx.action,
+        tx.quantity,
+        tx.previousStock,
+        tx.updatedStock,
+        tx.status,
+        tx.createdAt,
+      ]),
+    },
+  })
 }
 
 function findProductForStockLine(products: Product[], line: StockOrderLineInput): Product | undefined {
