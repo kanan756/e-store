@@ -29,7 +29,12 @@ const videoItemSchema = z.object({
 
 const reviewItemSchema = z.object({
   id: z.string().min(1),
+  productId: z.string().optional(),
+  customerId: z.string().optional(),
   reviewerName: z.string().trim().min(1, "Reviewer name is required").max(100),
+  reviewerEmail: z.string().optional(),
+  orderId: z.string().optional(),
+  verified: z.boolean().optional(),
   title: z.string().trim().min(1, "Review title is required").max(150),
   description: z.string().trim().min(1, "Review description is required").max(2000),
   rating: z.number().int().min(1).max(5),

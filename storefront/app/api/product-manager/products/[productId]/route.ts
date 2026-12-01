@@ -4,6 +4,7 @@ import { z } from "zod"
 import { getProductManagerSession } from "@/lib/pm-auth"
 import {
   getProductById,
+  invalidateProductsCache,
   updateProductById,
   deleteProductById,
 } from "@/lib/sheets"
@@ -28,7 +29,12 @@ const videoItemSchema = z.object({
 
 const reviewItemSchema = z.object({
   id: z.string().min(1),
+  productId: z.string().optional(),
+  customerId: z.string().optional(),
   reviewerName: z.string().trim().min(1, "Reviewer name is required").max(100),
+  reviewerEmail: z.string().optional(),
+  orderId: z.string().optional(),
+  verified: z.boolean().optional(),
   title: z.string().trim().min(1, "Review title is required").max(150),
   description: z.string().trim().min(1, "Review description is required").max(2000),
   rating: z.number().int().min(1).max(5),
@@ -119,6 +125,7 @@ export async function GET(
   }
 
   const { productId } = await params
+  invalidateProductsCache()
   const product = await getProductById(productId)
   if (!product) {
     return NextResponse.json({ error: "Product not found" }, { status: 404 })
@@ -137,6 +144,7 @@ export async function PUT(
   }
 
   const { productId } = await params
+  invalidateProductsCache()
   const existing = await getProductById(productId)
   if (!existing) {
     return NextResponse.json({ error: "Product not found" }, { status: 404 })
@@ -231,6 +239,23 @@ export async function PUT(
         })
       : undefined
 
+    const existingReviews = Array.isArray(existing.reviews) ? existing.reviews : []
+    const existingByReviewId = new Map(existingReviews.map((r) => [r.id, r]))
+    const nextReviews = data.reviews
+      ? data.reviews.map((rev) => {
+          const prev = existingByReviewId.get(rev.id)
+          const resolvedOrderId = rev.orderId || prev?.orderId
+          return {
+            ...rev,
+            productId: rev.productId || prev?.productId || existing.productId || existing.id,
+            customerId: rev.customerId || prev?.customerId,
+            reviewerEmail: rev.reviewerEmail || prev?.reviewerEmail,
+            orderId: resolvedOrderId,
+            verified: rev.verified ?? prev?.verified ?? Boolean(resolvedOrderId),
+          }
+        })
+      : undefined
+
     const updated = await updateProductById(productId, {
       ...data,
       activeStock: nextActiveStock,
@@ -239,6 +264,7 @@ export async function PUT(
       primaryImage: primaryImage ?? existing.primaryImage,
       imageUrl: primaryImage ?? existing.imageUrl,
       colors: nextColors,
+      reviews: nextReviews,
     })
 
     if (!updated) {
@@ -280,6 +306,7 @@ export async function DELETE(
   }
 
   const { productId } = await params
+  invalidateProductsCache()
   const existing = await getProductById(productId)
   if (!existing) {
     return NextResponse.json({ error: "Product not found" }, { status: 404 })

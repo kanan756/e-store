@@ -2338,6 +2338,119 @@ export async function updateProductById(
   }
 }
 
+export interface ManagerReviewEntry {
+  id: string
+  productId: string
+  productName: string
+  productHandle: string
+  productSku: string
+  customerId?: string
+  reviewerName: string
+  reviewerEmail?: string
+  orderId?: string
+  verified: boolean
+  title: string
+  description: string
+  rating: number
+  createdAt?: string
+}
+
+export interface ManagerProductReviewOption {
+  productId: string
+  productName: string
+  productHandle: string
+  productSku: string
+  reviewCount: number
+  averageRating: number
+}
+
+export interface ManagerReviewsPayload {
+  reviews: ManagerReviewEntry[]
+  productOptions: ManagerProductReviewOption[]
+  stats: {
+    totalReviews: number
+    verifiedReviews: number
+    averageRating: number
+    reviewedProductsCount: number
+  }
+}
+
+export function buildProductManagerReviewsData(
+  products: Product[],
+  productIdFilter?: string
+): ManagerReviewsPayload {
+  const cleanFilter = productIdFilter?.trim() || ""
+  const allReviews: ManagerReviewEntry[] = []
+
+  const productOptions: ManagerProductReviewOption[] = products.map((p) => {
+    const resolvedProductId = p.productId || p.id
+    const prodReviews = Array.isArray(p.reviews)
+      ? p.reviews.filter((rev) => !rev.productId || rev.productId === resolvedProductId)
+      : []
+
+    let sumRating = 0
+    for (const rev of prodReviews) {
+      const rating = Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 0)))
+      sumRating += rating
+      allReviews.push({
+        id: rev.id,
+        productId: resolvedProductId,
+        productName: p.name,
+        productHandle: p.handle,
+        productSku: p.sku || p.partNumber || "",
+        customerId: rev.customerId,
+        reviewerName: rev.reviewerName || "CLASPO Customer",
+        reviewerEmail: rev.reviewerEmail,
+        orderId: rev.orderId,
+        verified: rev.verified ?? Boolean(rev.orderId),
+        title: rev.title || "",
+        description: rev.description || "",
+        rating,
+        createdAt: rev.createdAt,
+      })
+    }
+
+    const reviewCount = prodReviews.length
+    return {
+      productId: resolvedProductId,
+      productName: p.name,
+      productHandle: p.handle,
+      productSku: p.sku || p.partNumber || "",
+      reviewCount,
+      averageRating: reviewCount > 0 ? sumRating / reviewCount : 0,
+    }
+  })
+
+  allReviews.sort((a, b) => {
+    const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0
+    const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0
+    return tb - ta
+  })
+
+  const filteredReviews = cleanFilter
+    ? allReviews.filter((r) => r.productId === cleanFilter)
+    : allReviews
+
+  const totalReviews = filteredReviews.length
+  const verifiedReviews = filteredReviews.filter((r) => r.verified).length
+  const averageRating =
+    totalReviews > 0
+      ? filteredReviews.reduce((sum, r) => sum + r.rating, 0) / totalReviews
+      : 0
+  const reviewedProductsCount = new Set(allReviews.map((r) => r.productId)).size
+
+  return {
+    reviews: filteredReviews,
+    productOptions,
+    stats: {
+      totalReviews,
+      verifiedReviews,
+      averageRating,
+      reviewedProductsCount,
+    },
+  }
+}
+
 export async function deleteProductById(
   productId: string,
   softDelete = true
