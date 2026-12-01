@@ -31,6 +31,14 @@ const razorpayOrderSchema = z.object({
         })
         .nullable()
         .optional(),
+      selectedPack: z
+        .object({
+          id: z.string(),
+          quantity: z.number().int().min(1),
+          label: z.string(),
+        })
+        .nullable()
+        .optional(),
     })
   ).min(1, "Cart is empty"),
   expectedTotal: z.number().min(0).optional(),
@@ -162,6 +170,38 @@ export async function POST(request: Request) {
         }
       }
 
+      // Validate Pack Option if configured on product
+      const productPacks = Array.isArray(product.packOptions) ? product.packOptions : []
+      let resolvedPackLabel = ""
+      let pricingSource: { price: number; discountPrice?: number | null } = product
+
+      if (productPacks.length > 0) {
+        if (!item.selectedPack) {
+          return NextResponse.json(
+            { error: `Please select a pack quantity for "${product.name}".` },
+            { status: 400 }
+          )
+        }
+        const matchedPack = productPacks.find(
+          (p) => p.id === item.selectedPack!.id || p.quantity === item.selectedPack!.quantity
+        )
+        if (
+          !matchedPack ||
+          matchedPack.available === false ||
+          (matchedPack.stock != null && matchedPack.stock <= 0)
+        ) {
+          return NextResponse.json(
+            { error: `The selected pack "${item.selectedPack.label}" for "${product.name}" is no longer available.` },
+            { status: 400 }
+          )
+        }
+        resolvedPackLabel = matchedPack.label
+        pricingSource = matchedPack
+        if (matchedPack.stock != null) {
+          effectiveStock = Math.min(effectiveStock, matchedPack.stock)
+        }
+      }
+
       const resolvedPid = product.productId || product.id
       const nextCumulativeQty = (cumulativeProductQty.get(resolvedPid) || 0) + item.quantity
       cumulativeProductQty.set(resolvedPid, nextCumulativeQty)
@@ -175,12 +215,12 @@ export async function POST(request: Request) {
 
       if (item.quantity > effectiveStock) {
         return NextResponse.json(
-          { error: `Only ${effectiveStock} unit(s) of "${product.name}"${resolvedColorName ? ` (${resolvedColorName})` : ""} are available in stock.` },
+          { error: `Only ${effectiveStock} unit(s) of "${product.name}"${resolvedPackLabel ? ` (${resolvedPackLabel})` : ""}${resolvedColorName ? ` (${resolvedColorName})` : ""} are available in stock.` },
           { status: 400 }
         )
       }
 
-      const { sellingPrice } = getEffectivePricing(product)
+      const { sellingPrice } = getEffectivePricing(pricingSource)
       if (sellingPrice <= 0) {
         return NextResponse.json(
           { error: `"${product.name}" does not have a valid online price.` },
@@ -189,12 +229,13 @@ export async function POST(request: Request) {
       }
 
       serverAmount += sellingPrice * item.quantity
+      const variantDetails = [resolvedPackLabel, resolvedColorName].filter(Boolean).join(", ")
       productSummaryParts.push(
-        `${product.name}${resolvedColorName ? ` (${resolvedColorName})` : ""} x${item.quantity}`
+        `${product.name}${variantDetails ? ` (${variantDetails})` : ""} x${item.quantity}`
       )
       resolvedOrderItems.push({
         pid: resolvedPid,
-        name: product.name,
+        name: `${product.name}${resolvedPackLabel ? ` - ${resolvedPackLabel}` : ""}`,
         qty: item.quantity,
         ...(resolvedColorName ? { cname: resolvedColorName } : {}),
       })

@@ -57,6 +57,17 @@ const colorVariantSchema = z.object({
   stock: z.number().int().min(0, "Colour stock cannot be negative").optional().nullable(),
 })
 
+const packOptionSchema = z.object({
+  id: z.string().min(1),
+  quantity: z.number().int().min(1, "Pack quantity must be at least 1").max(10000),
+  label: z.string().trim().min(1, "Pack label is required").max(60),
+  price: z.number().min(0, "Pack price cannot be negative"),
+  discountPrice: z.number().min(0, "Pack discount price cannot be negative").optional().nullable(),
+  available: z.boolean().default(true),
+  activeStock: z.number().int().min(0, "Pack active stock cannot be negative").optional().nullable(),
+  stock: z.number().int().min(0, "Pack stock cannot be negative").optional().nullable(),
+})
+
 const createProductSchema = z
   .object({
     productId: z.string().trim().optional(),
@@ -96,6 +107,20 @@ const createProductSchema = z
           return true
         },
         { message: "Duplicate colour names are not allowed." }
+      ),
+    packOptions: z
+      .array(packOptionSchema)
+      .default([])
+      .refine(
+        (packs) => {
+          const seen = new Set<number>()
+          for (const p of packs) {
+            if (seen.has(p.quantity)) return false
+            seen.add(p.quantity)
+          }
+          return true
+        },
+        { message: "Duplicate pack quantities are not allowed." }
       ),
   })
   .refine(
@@ -242,6 +267,17 @@ export async function POST(request: Request) {
       }
     })
 
+    const normalizedPackOptions = [...data.packOptions]
+      .sort((a, b) => a.quantity - b.quantity)
+      .map((p) => {
+        const packActive = p.activeStock ?? p.stock ?? null
+        return {
+          ...p,
+          activeStock: packActive,
+          stock: packActive,
+        }
+      })
+
     const created = await createProduct({
       productId: data.productId,
       productName: data.productName,
@@ -261,6 +297,7 @@ export async function POST(request: Request) {
       reviews: data.reviews,
       howToUse: data.howToUse,
       colors: normalizedColors,
+      packOptions: normalizedPackOptions,
       status: data.status,
       length: data.length,
       width: data.width,

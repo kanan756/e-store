@@ -336,6 +336,9 @@ export default function CheckoutClient() {
               name: i.name,
               quantity: i.quantity,
               selectedColor: i.selectedColor ?? null,
+              selectedPack: i.selectedPack
+                ? { id: i.selectedPack.id, quantity: i.selectedPack.quantity, label: i.selectedPack.label }
+                : null,
             })),
           }),
         })
@@ -555,9 +558,14 @@ export default function CheckoutClient() {
               <FreeShippingBanner variant="checkout" />
 
               {items.map((item) => (
-                <div key={`${item.productId || item.id}::${item.selectedColor?.name || ""}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 12, fontSize: 14 }}>
+                <div key={`${item.productId || item.id}::${item.selectedColor?.name || ""}::${item.selectedPack?.id || ""}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 12, fontSize: 14 }}>
                   <span style={{ color: "var(--text2)", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <span>{item.name}</span>
+                    {item.selectedPack && (
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: "#D9570A", background: "#FFF5EE", border: "1px solid #FED7AA", padding: "1px 7px", borderRadius: 999 }}>
+                        {item.selectedPack.label}
+                      </span>
+                    )}
                     {item.selectedColor && (
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, color: "#374151", background: "#F3F4F6", padding: "1px 7px", borderRadius: 999 }}>
                         <span
