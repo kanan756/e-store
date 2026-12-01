@@ -17,6 +17,14 @@ export interface CartSelectedColor {
   hex: string
 }
 
+export interface CartSelectedPack {
+  id: string
+  quantity: number
+  label: string
+  price: number
+  discountPrice?: number | null
+}
+
 export interface CartItem {
   id: string         // product handle or id
   productId?: string // immutable Google Sheets productId (prod_...)
@@ -30,7 +38,8 @@ export interface CartItem {
   stock?: number
   inStock?: boolean
   selectedColor?: CartSelectedColor | null
-  unavailableReason?: "deleted" | "inactive" | "out_of_stock" | "color_unavailable" | null
+  selectedPack?: CartSelectedPack | null
+  unavailableReason?: "deleted" | "inactive" | "out_of_stock" | "color_unavailable" | "pack_unavailable" | null
 }
 
 export interface CartPriceChange {
@@ -61,8 +70,8 @@ interface CartContextValue {
   confirmPriceChanges: () => void
   syncCart: () => Promise<void>
   addItem: (item: Omit<CartItem, "quantity">, quantity?: number) => void
-  removeItem: (id: string, colorName?: string | null) => void
-  updateQuantity: (id: string, quantity: number, colorName?: string | null) => void
+  removeItem: (id: string, colorName?: string | null, packKey?: string | null) => void
+  updateQuantity: (id: string, quantity: number, colorName?: string | null, packKey?: string | null) => void
   clearCart: () => void
 }
 
@@ -79,14 +88,23 @@ function normalizeColorKey(colorName?: string | null): string {
   return (colorName || "").trim().toLowerCase()
 }
 
+function normalizePackKey(pack?: Pick<CartSelectedPack, "id" | "quantity" | "label"> | string | null): string {
+  if (!pack) return ""
+  if (typeof pack === "string") return pack.trim().toLowerCase()
+  return `${pack.id || ""}_${pack.quantity || ""}`.toLowerCase()
+}
+
 function sameCartItem(
-  a: Pick<CartItem, "id" | "productId" | "selectedColor">,
-  b: Pick<CartItem, "id" | "productId" | "selectedColor">
+  a: Pick<CartItem, "id" | "productId" | "selectedColor" | "selectedPack">,
+  b: Pick<CartItem, "id" | "productId" | "selectedColor" | "selectedPack">
 ): boolean {
   const productMatches =
     a.productId && b.productId ? a.productId === b.productId : a.id === b.id
   if (!productMatches) return false
-  return normalizeColorKey(a.selectedColor?.name) === normalizeColorKey(b.selectedColor?.name)
+  if (normalizeColorKey(a.selectedColor?.name) !== normalizeColorKey(b.selectedColor?.name)) {
+    return false
+  }
+  return normalizePackKey(a.selectedPack) === normalizePackKey(b.selectedPack)
 }
 
 // ── Provider ──────────────────────────────────────────────────────────────────
@@ -126,6 +144,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             price: i.price,
             quantity: i.quantity,
             selectedColor: i.selectedColor ?? null,
+            selectedPack: i.selectedPack ?? null,
           })),
         }),
       })
@@ -191,6 +210,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           stock: match.stock,
           inStock: match.available,
           selectedColor: match.selectedColor !== undefined ? match.selectedColor : existing.selectedColor,
+          selectedPack: match.selectedPack !== undefined ? match.selectedPack : existing.selectedPack,
           unavailableReason: match.unavailableReason ?? null,
           quantity: match.stockAdjusted ? match.adjustedQuantity : existing.quantity,
         }
@@ -318,7 +338,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [status])
 
-  const removeItem = useCallback((id: string, colorName?: string | null) => {
+  const removeItem = useCallback((id: string, colorName?: string | null, packKey?: string | null) => {
     const targetColorKey = normalizeColorKey(colorName)
     let removedItemName = ""
     setItems((prev) =>
@@ -327,8 +347,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         if (!matchesId) return true
         if (colorName !== undefined) {
           const matchColor = normalizeColorKey(i.selectedColor?.name) === targetColorKey
-          if (matchColor) removedItemName = i.name
-          return !matchColor
+          if (!matchColor) return true
+        }
+        if (packKey !== undefined) {
+          const matchPack = normalizePackKey(i.selectedPack) === normalizePackKey(packKey)
+          if (!matchPack) return true
         }
         removedItemName = i.name
         return false
@@ -351,13 +374,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [status])
 
-  const updateQuantity = useCallback((id: string, quantity: number, colorName?: string | null) => {
+  const updateQuantity = useCallback((id: string, quantity: number, colorName?: string | null, packKey?: string | null) => {
     const targetColorKey = normalizeColorKey(colorName)
     const matchesTarget = (i: CartItem) => {
       const matchesId = i.id === id || i.productId === id
       if (!matchesId) return false
-      if (colorName !== undefined) {
-        return normalizeColorKey(i.selectedColor?.name) === targetColorKey
+      if (colorName !== undefined && normalizeColorKey(i.selectedColor?.name) !== targetColorKey) {
+        return false
+      }
+      if (packKey !== undefined && normalizePackKey(i.selectedPack) !== normalizePackKey(packKey)) {
+        return false
       }
       return true
     }

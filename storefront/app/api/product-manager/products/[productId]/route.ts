@@ -51,6 +51,17 @@ const colorVariantSchema = z.object({
   stock: z.number().int().min(0, "Colour stock cannot be negative").optional().nullable(),
 })
 
+const packOptionSchema = z.object({
+  id: z.string().min(1),
+  quantity: z.number().int().min(1, "Pack quantity must be at least 1").max(10000),
+  label: z.string().trim().min(1, "Pack label is required").max(60),
+  price: z.number().min(0, "Pack price cannot be negative"),
+  discountPrice: z.number().min(0, "Pack discount price cannot be negative").optional().nullable(),
+  available: z.boolean().default(true),
+  activeStock: z.number().int().min(0, "Pack active stock cannot be negative").optional().nullable(),
+  stock: z.number().int().min(0, "Pack stock cannot be negative").optional().nullable(),
+})
+
 const updateProductSchema = z
   .object({
     productName: z.string().trim().min(2).max(150).optional(),
@@ -90,6 +101,21 @@ const updateProductSchema = z
           return true
         },
         { message: "Duplicate colour names are not allowed." }
+      ),
+    packOptions: z
+      .array(packOptionSchema)
+      .optional()
+      .refine(
+        (packs) => {
+          if (!packs) return true
+          const seen = new Set<number>()
+          for (const p of packs) {
+            if (seen.has(p.quantity)) return false
+            seen.add(p.quantity)
+          }
+          return true
+        },
+        { message: "Duplicate pack quantities are not allowed." }
       ),
   })
   .refine(
@@ -231,6 +257,38 @@ export async function PUT(
         })
       : undefined
 
+    // Recompute pack-level Passive Stock when pack Active Stock is updated
+    const existingPacks = Array.isArray(existing.packOptions) ? existing.packOptions : []
+    const nextPackOptions = data.packOptions
+      ? [...data.packOptions]
+          .sort((a, b) => a.quantity - b.quantity)
+          .map((p) => {
+            const prevPack = existingPacks.find(
+              (ep) => ep.id === p.id || ep.quantity === p.quantity
+            )
+            const oldPackPassive = prevPack?.stock != null ? Math.max(0, prevPack.stock) : null
+            const oldPackActive =
+              prevPack?.activeStock != null
+                ? Math.max(0, prevPack.activeStock)
+                : oldPackPassive
+
+            const packActiveInput = p.activeStock !== undefined ? p.activeStock : p.stock
+            if (packActiveInput == null) {
+              return { ...p, activeStock: null, stock: null }
+            }
+            const packReserved =
+              oldPackActive != null && oldPackPassive != null
+                ? Math.max(0, oldPackActive - oldPackPassive)
+                : 0
+            const newPackPassive = Math.max(0, packActiveInput - packReserved)
+            return {
+              ...p,
+              activeStock: packActiveInput,
+              stock: newPackPassive,
+            }
+          })
+      : undefined
+
     const updated = await updateProductById(productId, {
       ...data,
       activeStock: nextActiveStock,
@@ -239,6 +297,7 @@ export async function PUT(
       primaryImage: primaryImage ?? existing.primaryImage,
       imageUrl: primaryImage ?? existing.imageUrl,
       colors: nextColors,
+      packOptions: nextPackOptions,
     })
 
     if (!updated) {

@@ -11,6 +11,7 @@ import type {
   ProductReviewItem,
   ProductHowToStep,
   ProductColorVariant,
+  ProductPackOption,
 } from "@/lib/sheets"
 
 interface ProductFormProps {
@@ -130,6 +131,19 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   const [colorStock, setColorStock] = useState("")
   const [editingColorId, setEditingColorId] = useState<string | null>(null)
   const [colorFormError, setColorFormError] = useState("")
+
+  // Pack / Quantity Options State
+  const [packOptions, setPackOptions] = useState<ProductPackOption[]>(() =>
+    Array.isArray(initialData?.packOptions) ? initialData.packOptions : []
+  )
+  const [packQty, setPackQty] = useState("")
+  const [packLabel, setPackLabel] = useState("")
+  const [packPrice, setPackPrice] = useState("")
+  const [packDiscountPrice, setPackDiscountPrice] = useState("")
+  const [packStock, setPackStock] = useState("")
+  const [packAvailable, setPackAvailable] = useState(true)
+  const [editingPackId, setEditingPackId] = useState<string | null>(null)
+  const [packFormError, setPackFormError] = useState("")
 
   // Uploading / saving state
   const [uploadingImage, setUploadingImage] = useState(false)
@@ -536,6 +550,127 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     )
   }
 
+  // Pack / Quantity handlers
+  const resetPackForm = () => {
+    setPackQty("")
+    setPackLabel("")
+    setPackPrice("")
+    setPackDiscountPrice("")
+    setPackStock("")
+    setPackAvailable(true)
+    setEditingPackId(null)
+    setPackFormError("")
+  }
+
+  const handleAddOrUpdatePack = () => {
+    setPackFormError("")
+    const qtyNum = Number(packQty)
+    if (!packQty.trim() || !Number.isInteger(qtyNum) || qtyNum < 1) {
+      setPackFormError("Enter a valid whole number quantity (e.g. 3, 5, 6, 7, 10).")
+      return
+    }
+    const priceNum = Number(packPrice)
+    if (packPrice.trim() === "" || !Number.isFinite(priceNum) || priceNum < 0) {
+      setPackFormError("Enter a valid regular price (₹) for this pack.")
+      return
+    }
+    let discNum: number | null = null
+    if (packDiscountPrice.trim() !== "") {
+      const parsed = Number(packDiscountPrice)
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setPackFormError("Discounted price cannot be negative.")
+        return
+      }
+      if (parsed > priceNum) {
+        setPackFormError("Discounted price cannot be higher than regular price.")
+        return
+      }
+      discNum = parsed > 0 ? parsed : null
+    }
+
+    let parsedPackStock: number | null = null
+    if (packStock.trim() !== "") {
+      const n = Number(packStock)
+      if (!Number.isInteger(n) || n < 0) {
+        setPackFormError("Pack stock must be a whole number (0 or more).")
+        return
+      }
+      parsedPackStock = n
+    }
+
+    const duplicate = packOptions.find(
+      (p) => p.quantity === qtyNum && p.id !== editingPackId
+    )
+    if (duplicate) {
+      setPackFormError(`A pack option for quantity ${qtyNum} already exists.`)
+      return
+    }
+
+    const resolvedLabel = packLabel.trim() || `Pack of ${qtyNum}`
+
+    if (editingPackId) {
+      setPackOptions((prev) =>
+        prev
+          .map((p) => {
+            if (p.id !== editingPackId) return p
+            const prevActive = p.activeStock ?? p.stock
+            const prevPassive = p.stock
+            const packReserved =
+              prevActive != null && prevPassive != null
+                ? Math.max(0, prevActive - prevPassive)
+                : 0
+            return {
+              ...p,
+              quantity: qtyNum,
+              label: resolvedLabel,
+              price: priceNum,
+              discountPrice: discNum,
+              available: packAvailable,
+              activeStock: parsedPackStock,
+              stock: parsedPackStock != null ? Math.max(0, parsedPackStock - packReserved) : null,
+            }
+          })
+          .sort((a, b) => a.quantity - b.quantity)
+      )
+    } else {
+      const newPack: ProductPackOption = {
+        id: `pack_${qtyNum}_${Date.now()}`,
+        quantity: qtyNum,
+        label: resolvedLabel,
+        price: priceNum,
+        discountPrice: discNum,
+        available: packAvailable,
+        activeStock: parsedPackStock,
+        stock: parsedPackStock,
+      }
+      setPackOptions((prev) => [...prev, newPack].sort((a, b) => a.quantity - b.quantity))
+    }
+    resetPackForm()
+  }
+
+  const startEditPack = (pack: ProductPackOption) => {
+    setEditingPackId(pack.id)
+    setPackQty(String(pack.quantity))
+    setPackLabel(pack.label)
+    setPackPrice(String(pack.price))
+    setPackDiscountPrice(pack.discountPrice != null ? String(pack.discountPrice) : "")
+    const initialPackActive = pack.activeStock ?? pack.stock
+    setPackStock(initialPackActive != null ? String(initialPackActive) : "")
+    setPackAvailable(pack.available !== false)
+    setPackFormError("")
+  }
+
+  const removePack = (id: string) => {
+    setPackOptions((prev) => prev.filter((p) => p.id !== id))
+    if (editingPackId === id) resetPackForm()
+  }
+
+  const togglePackAvailability = (id: string) => {
+    setPackOptions((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, available: !p.available } : p))
+    )
+  }
+
   // Form Submit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -649,6 +784,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
         reviews,
         howToUse: howToUse.map((s, idx) => ({ ...s, stepNumber: idx + 1 })),
         colors,
+        packOptions,
         length: parsedLength,
         width: parsedWidth,
         height: parsedHeight,
@@ -1360,6 +1496,276 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                           <button
                             type="button"
                             onClick={() => removeColor(c.id)}
+                            className="pm-btn pm-btn-danger"
+                            style={{ padding: "6px 10px", fontSize: 12 }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* ── Pack / Quantity Options Section ── */}
+            <div className="pm-card" style={{ padding: "28px", marginTop: 28 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                <div>
+                  <h2 style={{ fontSize: 16, fontWeight: 800, color: "#17191C", margin: "0 0 4px" }}>
+                    Pack / Quantity Options ({packOptions.length})
+                  </h2>
+                  <p style={{ fontSize: 12.5, color: "#6B7280", margin: 0 }}>
+                    Sell in packs (e.g. Pack of 3, Pack of 5, Pack of 10, or any custom quantity like 6 or 7). Leave empty for single-unit pricing.
+                  </p>
+                </div>
+              </div>
+
+              {/* Quick Preset Chips */}
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: "#6B7280" }}>Quick Presets:</span>
+                {[1, 3, 5, 10].map((presetQty) => (
+                  <button
+                    key={presetQty}
+                    type="button"
+                    onClick={() => {
+                      setPackQty(String(presetQty))
+                      setPackLabel(`Pack of ${presetQty}`)
+                      if (!packPrice && price) {
+                        const base = Number(price)
+                        if (Number.isFinite(base) && base > 0) {
+                          setPackPrice(String(Math.round(base * presetQty)))
+                        }
+                      }
+                      if (!packDiscountPrice && discountPrice) {
+                        const baseDisc = Number(discountPrice)
+                        if (Number.isFinite(baseDisc) && baseDisc > 0) {
+                          setPackDiscountPrice(String(Math.round(baseDisc * presetQty)))
+                        }
+                      }
+                    }}
+                    className="pm-btn pm-btn-secondary"
+                    style={{ padding: "5px 12px", fontSize: 12, borderRadius: 9999 }}
+                  >
+                    + Pack of {presetQty}
+                  </button>
+                ))}
+              </div>
+
+              {/* Add/Edit Pack Builder */}
+              <div
+                style={{
+                  background: "#F9FAFB",
+                  border: "1px solid #E5E7EB",
+                  borderRadius: 12,
+                  padding: "16px",
+                  marginBottom: packOptions.length > 0 ? 18 : 0,
+                }}
+              >
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+                  <div>
+                    <label className="pm-label">Quantity (Units in Pack) *</label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      className="pm-input"
+                      value={packQty}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setPackQty(val)
+                        if (!editingPackId || !packLabel || /^Pack of \d+$/.test(packLabel.trim())) {
+                          setPackLabel(val ? `Pack of ${val}` : "")
+                        }
+                      }}
+                      placeholder="e.g. 3, 5, 6, 7, 10"
+                    />
+                  </div>
+                  <div>
+                    <label className="pm-label">Display Label</label>
+                    <input
+                      type="text"
+                      className="pm-input"
+                      value={packLabel}
+                      onChange={(e) => setPackLabel(e.target.value)}
+                      placeholder={packQty ? `Pack of ${packQty}` : "e.g. Pack of 3"}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+                  <div>
+                    <label className="pm-label">Pack Regular Price (₹) *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      className="pm-input"
+                      value={packPrice}
+                      onChange={(e) => setPackPrice(e.target.value)}
+                      placeholder="e.g. 299"
+                    />
+                  </div>
+                  <div>
+                    <label className="pm-label">Pack Discounted Price (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      className="pm-input"
+                      value={packDiscountPrice}
+                      onChange={(e) => setPackDiscountPrice(e.target.value)}
+                      placeholder="Optional sale price"
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+                  <div>
+                    <label className="pm-label">Availability</label>
+                    <select
+                      className="pm-input"
+                      value={packAvailable ? "available" : "unavailable"}
+                      onChange={(e) => setPackAvailable(e.target.value === "available")}
+                    >
+                      <option value="available">Available (In Stock)</option>
+                      <option value="unavailable">Unavailable (Out of Stock)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="pm-label">Pack Active Stock (Optional)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      className="pm-input"
+                      value={packStock}
+                      onChange={(e) => setPackStock(e.target.value)}
+                      placeholder="Leave blank to use product stock"
+                    />
+                  </div>
+                </div>
+
+                {packFormError && (
+                  <p style={{ fontSize: 12.5, color: "#DC2626", fontWeight: 600, margin: "0 0 10px" }}>
+                    {packFormError}
+                  </p>
+                )}
+
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={handleAddOrUpdatePack}
+                    className="pm-btn pm-btn-secondary"
+                    style={{ fontSize: 13, padding: "8px 14px" }}
+                  >
+                    {editingPackId ? "Update Pack Option" : "+ Add Pack Option"}
+                  </button>
+                  {editingPackId && (
+                    <button
+                      type="button"
+                      onClick={resetPackForm}
+                      className="pm-btn pm-btn-secondary"
+                      style={{ fontSize: 13, padding: "8px 14px" }}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Pack List */}
+              {packOptions.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {packOptions.map((p) => {
+                    const isAvail = p.available !== false && (p.stock == null || p.stock > 0)
+                    const hasDisc = p.discountPrice != null && p.discountPrice > 0 && p.discountPrice < p.price
+                    const effective = hasDisc ? p.discountPrice! : p.price
+                    const perUnit = p.quantity > 0 ? (effective / p.quantity).toFixed(2) : effective.toFixed(2)
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 12,
+                          padding: "12px 14px",
+                          background: isAvail ? "#FFFFFF" : "#FEF2F2",
+                          border: `1px solid ${isAvail ? "#E5E7EB" : "#FECACA"}`,
+                          borderRadius: 10,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 13.5, fontWeight: 700, color: "#17191C" }}>
+                            {p.label}{" "}
+                            <span style={{ fontSize: 12, fontWeight: 600, color: "#6B7280" }}>
+                              ({p.quantity} {p.quantity === 1 ? "unit" : "units"})
+                            </span>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
+                            <span style={{ fontSize: 13, fontWeight: 800, color: "#F36B12" }}>
+                              ₹{effective.toLocaleString("en-IN")}
+                            </span>
+                            {hasDisc && (
+                              <span style={{ fontSize: 12, color: "#9CA3AF", textDecoration: "line-through" }}>
+                                ₹{p.price.toLocaleString("en-IN")}
+                              </span>
+                            )}
+                            <span style={{ fontSize: 11.5, color: "#6B7280" }}>
+                              (₹{perUnit}/unit)
+                            </span>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: "2px 8px",
+                                borderRadius: 9999,
+                                background: isAvail ? "#ECFDF5" : "#FEE2E2",
+                                color: isAvail ? "#059669" : "#DC2626",
+                              }}
+                            >
+                              {isAvail ? "Available" : "Unavailable"}
+                            </span>
+                            {(p.activeStock != null || p.stock != null) && (
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  padding: "2px 8px",
+                                  borderRadius: 9999,
+                                  background: "#F3F4F6",
+                                  color: "#374151",
+                                }}
+                              >
+                                Stock: {p.stock ?? p.activeStock}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            onClick={() => togglePackAvailability(p.id)}
+                            className="pm-btn pm-btn-secondary"
+                            style={{ padding: "6px 10px", fontSize: 12 }}
+                          >
+                            {p.available !== false ? "Disable" : "Enable"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => startEditPack(p)}
+                            className="pm-btn pm-btn-secondary"
+                            style={{ padding: "6px 10px", fontSize: 12 }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removePack(p.id)}
                             className="pm-btn pm-btn-danger"
                             style={{ padding: "6px 10px", fontSize: 12 }}
                           >

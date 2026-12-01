@@ -18,6 +18,16 @@ const syncSchema = z.object({
         })
         .nullable()
         .optional(),
+      selectedPack: z
+        .object({
+          id: z.string(),
+          quantity: z.number().int().min(1),
+          label: z.string(),
+          price: z.number().min(0).optional(),
+          discountPrice: z.number().min(0).nullable().optional(),
+        })
+        .nullable()
+        .optional(),
     })
   ),
 })
@@ -73,10 +83,52 @@ export async function POST(request: Request) {
         }
       }
 
-      const pricing = getEffectivePricing(product)
       let stock = product.stock ?? (product.inStock ? 100 : 0)
       const isInactive = product.status === "Inactive"
       const isOutOfStock = !product.inStock || stock <= 0
+
+      // Resolve Pack Option if configured on product
+      const productPacks = Array.isArray(product.packOptions) ? product.packOptions : []
+      let resolvedPack: {
+        id: string
+        quantity: number
+        label: string
+        price: number
+        discountPrice: number | null
+      } | null = null
+      let packUnavailable = false
+      let pricingSource: { price: number; discountPrice?: number | null } = product
+
+      if (productPacks.length > 0) {
+        if (item.selectedPack) {
+          const matchedPack = productPacks.find(
+            (p) => p.id === item.selectedPack!.id || p.quantity === item.selectedPack!.quantity
+          )
+          if (
+            !matchedPack ||
+            matchedPack.available === false ||
+            (matchedPack.stock != null && matchedPack.stock <= 0)
+          ) {
+            packUnavailable = true
+          } else {
+            resolvedPack = {
+              id: matchedPack.id,
+              quantity: matchedPack.quantity,
+              label: matchedPack.label,
+              price: matchedPack.price,
+              discountPrice: matchedPack.discountPrice ?? null,
+            }
+            pricingSource = matchedPack
+            if (matchedPack.stock != null) {
+              stock = Math.min(stock, matchedPack.stock)
+            }
+          }
+        } else {
+          packUnavailable = true
+        }
+      }
+
+      const pricing = getEffectivePricing(pricingSource)
 
       const productColors = Array.isArray(product.colors) ? product.colors : []
       let resolvedColor = item.selectedColor ?? null
@@ -112,12 +164,13 @@ export async function POST(request: Request) {
         resolvedColor = null
       }
 
-      let unavailableReason: "inactive" | "out_of_stock" | "color_unavailable" | null = null
+      let unavailableReason: "inactive" | "out_of_stock" | "color_unavailable" | "pack_unavailable" | null = null
       if (isInactive) unavailableReason = "inactive"
       else if (isOutOfStock) unavailableReason = "out_of_stock"
+      else if (packUnavailable) unavailableReason = "pack_unavailable"
       else if (colorUnavailable) unavailableReason = "color_unavailable"
 
-      const available = !isInactive && !isOutOfStock && !colorUnavailable && pricing.sellingPrice > 0
+      const available = !isInactive && !isOutOfStock && !colorUnavailable && !packUnavailable && pricing.sellingPrice > 0
       const priceChanged =
         Math.round(item.price * 100) !== Math.round(pricing.sellingPrice * 100)
 
@@ -135,9 +188,10 @@ export async function POST(request: Request) {
         discountPrice: pricing.discountPrice,
         price: pricing.sellingPrice,
         stock,
-        inStock: product.inStock && !colorUnavailable,
+        inStock: product.inStock && !colorUnavailable && !packUnavailable,
         status: product.status || "Active",
         selectedColor: resolvedColor,
+        selectedPack: resolvedPack,
         found: true,
         available,
         unavailableReason,

@@ -306,12 +306,39 @@ export default function ProductDetailClient({ product }: { product: Product }) {
     [availableColors, selectedColorId]
   )
 
+  const productPacks = useMemo(
+    () =>
+      Array.isArray(product.packOptions)
+        ? [...product.packOptions].sort((a, b) => a.quantity - b.quantity)
+        : [],
+    [product.packOptions]
+  )
+  const availablePacks = useMemo(
+    () => productPacks.filter((p) => p.available !== false && (p.stock == null || p.stock > 0)),
+    [productPacks]
+  )
+  const hasPackOptions = productPacks.length > 0
+  const allPacksUnavailable = hasPackOptions && availablePacks.length === 0
+
+  const [selectedPackId, setSelectedPackId] = useState<string>(() =>
+    availablePacks.length > 0 ? availablePacks[0].id : ""
+  )
+
+  const selectedPack = useMemo(
+    () => availablePacks.find((p) => p.id === selectedPackId) || null,
+    [availablePacks, selectedPackId]
+  )
+
   const isInactive = product.status === "Inactive"
-  const isOutOfStock = !product.inStock || (product.stock !== undefined && product.stock <= 0) || allColorsUnavailable
-  const hasDiscount = product.discountPrice != null && product.discountPrice > 0 && product.discountPrice < product.price
-  const effectivePrice = hasDiscount ? product.discountPrice! : product.price
+  const isOutOfStock = !product.inStock || (product.stock !== undefined && product.stock <= 0) || allColorsUnavailable || allPacksUnavailable
+  const activeRegularPrice = selectedPack ? selectedPack.price : product.price
+  const activeDiscountPrice = selectedPack ? selectedPack.discountPrice : product.discountPrice
+  const hasDiscount = activeDiscountPrice != null && activeDiscountPrice > 0 && activeDiscountPrice < activeRegularPrice
+  const effectivePrice = hasDiscount ? activeDiscountPrice! : activeRegularPrice
   const baseMaxStock = product.stock && product.stock > 0 ? product.stock : 999
-  const maxStock = selectedColor?.stock != null ? Math.min(baseMaxStock, Math.max(1, selectedColor.stock)) : baseMaxStock
+  const colorMax = selectedColor?.stock != null ? Math.max(1, selectedColor.stock) : baseMaxStock
+  const packMax = selectedPack?.stock != null ? Math.max(1, selectedPack.stock) : baseMaxStock
+  const maxStock = Math.min(baseMaxStock, colorMax, packMax)
   const itemsSubtotal = effectivePrice * quantity
   const totalSubtotal = effectivePrice > 0 ? itemsSubtotal : 0
 
@@ -333,21 +360,30 @@ export default function ProductDetailClient({ product }: { product: Product }) {
         productId: product.productId || product.id,
         name: product.name,
         price: effectivePrice,
-        regularPrice: product.price,
-        discountPrice: hasDiscount ? product.discountPrice : null,
-        stock: selectedColor?.stock != null ? selectedColor.stock : product.stock,
+        regularPrice: activeRegularPrice,
+        discountPrice: hasDiscount ? activeDiscountPrice : null,
+        stock: selectedPack?.stock != null ? selectedPack.stock : selectedColor?.stock != null ? selectedColor.stock : product.stock,
         inStock: product.inStock,
         imageUrl: product.imageUrl || mediaItems[0]?.url || "",
         category: product.category,
         selectedColor: selectedColor
           ? { id: selectedColor.id, name: selectedColor.name, hex: selectedColor.hex }
           : null,
+        selectedPack: selectedPack
+          ? {
+              id: selectedPack.id,
+              quantity: selectedPack.quantity,
+              label: selectedPack.label,
+              price: selectedPack.price,
+              discountPrice: selectedPack.discountPrice ?? null,
+            }
+          : null,
       })
     }
     setAdding(false)
     setAdded(true)
     setTimeout(() => setAdded(false), 2500)
-  }, [addItem, availableColors.length, effectivePrice, hasDiscount, mediaItems, product.category, product.discountPrice, product.id, product.imageUrl, product.inStock, product.name, product.price, product.productId, product.stock, productHandle, productUrl, quantity, router, selectedColor, session])
+  }, [activeDiscountPrice, activeRegularPrice, addItem, availableColors.length, effectivePrice, hasDiscount, mediaItems, product.category, product.id, product.imageUrl, product.inStock, product.name, product.productId, product.stock, productHandle, productUrl, quantity, router, selectedColor, selectedPack, session])
 
   const handlePlaceOrder = useCallback(() => {
     if (availableColors.length > 0 && !selectedColor) {
@@ -367,19 +403,28 @@ export default function ProductDetailClient({ product }: { product: Product }) {
         productId: product.productId || product.id,
         name: product.name,
         price: effectivePrice,
-        regularPrice: product.price,
-        discountPrice: hasDiscount ? product.discountPrice : null,
-        stock: selectedColor?.stock != null ? selectedColor.stock : product.stock,
+        regularPrice: activeRegularPrice,
+        discountPrice: hasDiscount ? activeDiscountPrice : null,
+        stock: selectedPack?.stock != null ? selectedPack.stock : selectedColor?.stock != null ? selectedColor.stock : product.stock,
         inStock: product.inStock,
         imageUrl: product.imageUrl || mediaItems[0]?.url || "",
         category: product.category,
         selectedColor: selectedColor
           ? { id: selectedColor.id, name: selectedColor.name, hex: selectedColor.hex }
           : null,
+        selectedPack: selectedPack
+          ? {
+              id: selectedPack.id,
+              quantity: selectedPack.quantity,
+              label: selectedPack.label,
+              price: selectedPack.price,
+              discountPrice: selectedPack.discountPrice ?? null,
+            }
+          : null,
       })
     }
     router.push("/checkout")
-  }, [addItem, availableColors.length, effectivePrice, hasDiscount, mediaItems, product.category, product.discountPrice, product.id, product.imageUrl, product.inStock, product.name, product.price, product.productId, product.stock, productHandle, productUrl, quantity, router, selectedColor, session])
+  }, [activeDiscountPrice, activeRegularPrice, addItem, availableColors.length, effectivePrice, hasDiscount, mediaItems, product.category, product.id, product.imageUrl, product.inStock, product.name, product.productId, product.stock, productHandle, productUrl, quantity, router, selectedColor, selectedPack, session])
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -682,7 +727,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                     Out of Stock
                   </span>
                 ) : (() => {
-                  const displayStock = selectedColor?.stock != null ? selectedColor.stock : product.stock
+                  const displayStock = selectedPack?.stock != null ? selectedPack.stock : selectedColor?.stock != null ? selectedColor.stock : product.stock
                   if (displayStock != null && displayStock >= 1 && displayStock <= 10) {
                     return (
                       <span style={{ background: "#FFF7ED", color: "#C2410C", border: "1px solid #FED7AA", padding: "5px 12px", borderRadius: 20, fontSize: 12.5, fontWeight: 700 }}>
@@ -703,24 +748,128 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                 {hasDiscount ? (
                   <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
                     <span style={{ color: "#F36B12", fontSize: "34px", fontWeight: 900 }}>
-                      {formatPrice(product.discountPrice!)}
+                      {formatPrice(activeDiscountPrice!)}
                     </span>
                     <span style={{ color: "#9CA3AF", fontSize: "20px", textDecoration: "line-through", fontWeight: 600 }}>
-                      {formatPrice(product.price)}
+                      {formatPrice(activeRegularPrice)}
                     </span>
                     <span style={{ background: "#ECFDF5", color: "#059669", fontSize: 12, fontWeight: 800, padding: "4px 10px", borderRadius: 4 }}>
-                      SAVE {Math.round(((product.price - product.discountPrice!) / product.price) * 100)}%
+                      SAVE {Math.round(((activeRegularPrice - activeDiscountPrice!) / activeRegularPrice) * 100)}%
                     </span>
                   </div>
                 ) : (
                   <div style={{ color: "#17191C", fontSize: "34px", fontWeight: 900 }}>
-                    {product.price > 0 ? formatPrice(product.price) : "Contact for price"}
+                    {activeRegularPrice > 0 ? formatPrice(activeRegularPrice) : "Contact for price"}
                   </div>
                 )}
                 <div style={{ fontSize: 12.5, color: "#747474", marginTop: 4 }}>
-                  Price in INR (₹) • Shipping calculated at checkout by PIN code
+                  Price in INR (₹){selectedPack ? ` • ${selectedPack.label} (${selectedPack.quantity} ${selectedPack.quantity === 1 ? "unit" : "units"})` : ""} • Shipping calculated at checkout by PIN code
                 </div>
               </div>
+
+              {/* Amazon-style Pack / Quantity Selector */}
+              {hasPackOptions && (
+                <div
+                  id="pd-packs-section"
+                  style={{
+                    marginBottom: 22,
+                    padding: "16px 18px",
+                    background: "#FFFFFF",
+                    border: "1px solid #E5E5E5",
+                    borderRadius: 10,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 13.5, fontWeight: 800, color: "#17191C" }}>
+                      Pack Quantity:{" "}
+                      <span style={{ color: "#F36B12" }}>
+                        {selectedPack ? selectedPack.label : "Unavailable"}
+                      </span>
+                    </span>
+                    {selectedPack && (
+                      <span style={{ fontSize: 12, fontWeight: 600, color: "#6B7280" }}>
+                        ₹{(effectivePrice / selectedPack.quantity).toFixed(2)} / unit
+                      </span>
+                    )}
+                  </div>
+
+                  <div role="radiogroup" aria-label="Pack Quantity Options" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))", gap: 10 }}>
+                    {productPacks.map((p) => {
+                      const isAvail = p.available !== false && (p.stock == null || p.stock > 0)
+                      const isSelected = selectedPackId === p.id && isAvail
+                      const pHasDisc = p.discountPrice != null && p.discountPrice > 0 && p.discountPrice < p.price
+                      const pSelling = pHasDisc ? p.discountPrice! : p.price
+                      const pPerUnit = p.quantity > 0 ? (pSelling / p.quantity).toFixed(2) : pSelling.toFixed(2)
+
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          disabled={!isAvail}
+                          onClick={() => {
+                            setSelectedPackId(p.id)
+                            if (p.stock != null && quantity > p.stock) {
+                              setQuantity(Math.max(1, p.stock))
+                            }
+                          }}
+                          aria-checked={isSelected}
+                          role="radio"
+                          style={{
+                            textAlign: "left",
+                            padding: 0,
+                            borderRadius: 10,
+                            overflow: "hidden",
+                            border: isSelected ? "2px solid #F36B12" : "1px solid #D1D5DB",
+                            background: "#FFFFFF",
+                            cursor: isAvail ? "pointer" : "not-allowed",
+                            opacity: isAvail ? 1 : 0.55,
+                            boxShadow: isSelected ? "0 0 0 3px rgba(243, 107, 18, 0.14)" : "none",
+                            transition: "all 0.15s ease",
+                            fontFamily: "inherit",
+                          }}
+                        >
+                          {/* Top Pack Label Header (Amazon style) */}
+                          <div
+                            style={{
+                              padding: "8px 11px",
+                              background: isSelected ? "#FFF5EE" : "#F8FAFC",
+                              borderBottom: `1px solid ${isSelected ? "#FED7AA" : "#E5E7EB"}`,
+                              fontSize: 13,
+                              fontWeight: 800,
+                              color: "#17191C",
+                            }}
+                          >
+                            {p.label}
+                          </div>
+
+                          {/* Price & Per-Unit Body */}
+                          <div style={{ padding: "9px 11px" }}>
+                            {isAvail ? (
+                              <>
+                                <div style={{ fontSize: 15, fontWeight: 800, color: "#17191C" }}>
+                                  {formatPrice(pSelling)}
+                                </div>
+                                <div style={{ fontSize: 11, color: "#6B7280", marginTop: 2 }}>
+                                  (₹{pPerUnit} / unit)
+                                </div>
+                                {pHasDisc && (
+                                  <div style={{ fontSize: 11.5, color: "#9CA3AF", textDecoration: "line-through", marginTop: 2 }}>
+                                    {formatPrice(p.price)}
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <div style={{ fontSize: 12, fontWeight: 700, color: "#DC2626", padding: "6px 0" }}>
+                                Out of Stock
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Available Colours Selector */}
               {hasColorOptions && (

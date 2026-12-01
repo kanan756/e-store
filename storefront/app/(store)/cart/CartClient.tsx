@@ -298,10 +298,13 @@ export default function CartClient() {
                 const atMaxStock = item.stock != null && item.stock > 0 && item.quantity >= item.stock
                 const hasRegularStrike =
                   item.regularPrice != null && item.regularPrice > item.price
+                const packKey = item.selectedPack
+                  ? `${item.selectedPack.id}_${item.selectedPack.quantity}`
+                  : ""
 
                 return (
                   <div
-                    key={`${item.productId || item.id}::${item.selectedColor?.name || ""}`}
+                    key={`${item.productId || item.id}::${item.selectedColor?.name || ""}::${packKey}`}
                     className="cart-item"
                     style={{
                       border: isUnavailable
@@ -339,7 +342,12 @@ export default function CartClient() {
                       <div style={{ fontFamily: "var(--font-sora)", fontWeight: 700, fontSize: 16, marginBottom: 4, color: "#17191C" }}>
                         {item.name}
                       </div>
-                      <div style={{ fontSize: 13, color: "#747474", marginBottom: item.selectedColor ? 4 : 6 }}>{item.category}</div>
+                      <div style={{ fontSize: 13, color: "#747474", marginBottom: item.selectedColor || item.selectedPack ? 4 : 6 }}>{item.category}</div>
+                      {item.selectedPack && (
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginBottom: 6, marginRight: 8, fontSize: 12, fontWeight: 700, color: "#D9570A", background: "#FFF5EE", border: "1px solid #FED7AA", padding: "2px 8px", borderRadius: 6 }}>
+                          <span>{item.selectedPack.label}</span>
+                        </div>
+                      )}
                       {item.selectedColor && (
                         <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginBottom: 6, fontSize: 12.5, fontWeight: 600, color: "#374151" }}>
                           <span
@@ -377,6 +385,8 @@ export default function CartClient() {
                             ? "This product is no longer available."
                             : item.unavailableReason === "inactive"
                             ? "This product is currently unavailable."
+                            : item.unavailableReason === "pack_unavailable"
+                            ? "Selected pack option is unavailable. Please remove it and select another pack."
                             : item.unavailableReason === "color_unavailable"
                             ? "Selected colour is unavailable. Please remove it and select another colour."
                             : "Out of stock."}
@@ -388,7 +398,7 @@ export default function CartClient() {
                     <div style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid #E5E5E5", borderRadius: 6, background: "#FFFFFF", padding: "4px 8px", opacity: isUnavailable ? 0.5 : 1 }}>
                       <button
                         type="button"
-                        onClick={() => updateQuantity(item.id, Math.max(1, item.quantity - 1), item.selectedColor?.name ?? null)}
+                        onClick={() => updateQuantity(item.id, Math.max(1, item.quantity - 1), item.selectedColor?.name ?? null, packKey)}
                         disabled={loading || isUnavailable}
                         style={{ color: "#17191C", display: "flex", padding: 4, cursor: isUnavailable ? "not-allowed" : "pointer", background: "none", border: "none" }}
                       >
@@ -399,7 +409,7 @@ export default function CartClient() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => updateQuantity(item.id, item.quantity + 1, item.selectedColor?.name ?? null)}
+                        onClick={() => updateQuantity(item.id, item.quantity + 1, item.selectedColor?.name ?? null, packKey)}
                         disabled={loading || isUnavailable || atMaxStock}
                         title={atMaxStock ? `Max available stock: ${item.stock}` : "Increase quantity"}
                         style={{ color: "#17191C", display: "flex", padding: 4, cursor: isUnavailable || atMaxStock ? "not-allowed" : "pointer", opacity: atMaxStock ? 0.35 : 1, background: "none", border: "none" }}
@@ -415,7 +425,7 @@ export default function CartClient() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => removeItem(item.productId || item.id, item.selectedColor?.name ?? null)}
+                        onClick={() => removeItem(item.productId || item.id, item.selectedColor?.name ?? null, packKey)}
                         disabled={loading}
                         aria-label={`Remove ${item.name}`}
                         style={{ color: "var(--text2)", display: "flex", opacity: 0.7, transition: "opacity 0.2s", background: "none", border: "none", cursor: "pointer" }}

@@ -231,6 +231,7 @@ export const STORE_SHEETS = {
     "height",
     "actualWeight",
     "weightUnit",
+    "packOptions",
   ],
   Blogs: [
     "blogId",
@@ -428,6 +429,17 @@ export interface ProductColorVariant {
   stock?: number | null
 }
 
+export interface ProductPackOption {
+  id: string
+  quantity: number
+  label: string
+  price: number
+  discountPrice?: number | null
+  available: boolean
+  activeStock?: number | null
+  stock?: number | null
+}
+
 export type { Category } from "./categories"
 export { DEFAULT_CLASPO_CATEGORIES, DEFAULT_CATEGORY_NAMES } from "./categories"
 
@@ -457,6 +469,7 @@ export interface Product {
   reviews?: ProductReviewItem[]
   howToUse?: ProductHowToStep[]
   colors?: ProductColorVariant[]
+  packOptions?: ProductPackOption[]
   averageRating?: number
   reviewCount?: number
   status?: "Active" | "Inactive" | string
@@ -1949,7 +1962,7 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
 
       const res = await sheets.spreadsheets.values.get({
         spreadsheetId,
-        range: "Products!A1:Z",
+        range: "Products!A1:AA",
       })
 
       const allRows = res.data.values ?? []
@@ -2071,6 +2084,41 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
             const rawWeightUnit = (r[25] || "").trim().toLowerCase()
             const weightUnit = rawWeightUnit === "kg" ? "kg" : (actualWeight ? "g" : undefined)
 
+            // Pack / Quantity Options (column AA, index 26)
+            let packOptions: ProductPackOption[] = []
+            try {
+              if (r[26]) {
+                const parsed = JSON.parse(r[26])
+                if (Array.isArray(parsed)) {
+                  packOptions = parsed
+                    .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === "object" && Number(p.quantity) > 0))
+                    .map((p, idx) => {
+                      const qty = Math.max(1, Math.floor(Number(p.quantity)))
+                      const label = typeof p.label === "string" && p.label.trim() ? p.label.trim() : `Pack of ${qty}`
+                      const packPrice = Number.isFinite(Number(p.price)) ? Math.max(0, Number(p.price)) : price
+                      const rawDisc = p.discountPrice !== undefined && p.discountPrice !== null && p.discountPrice !== "" && Number.isFinite(Number(p.discountPrice))
+                        ? Math.max(0, Number(p.discountPrice))
+                        : null
+                      return {
+                        id: typeof p.id === "string" && p.id ? p.id : `pack_${qty}_${idx}`,
+                        quantity: qty,
+                        label,
+                        price: packPrice,
+                        discountPrice: rawDisc !== null && rawDisc > 0 ? rawDisc : null,
+                        available: p.available !== false,
+                        activeStock: p.activeStock !== undefined && p.activeStock !== null && p.activeStock !== "" && Number.isFinite(Number(p.activeStock))
+                          ? Math.max(0, Math.floor(Number(p.activeStock)))
+                          : null,
+                        stock: p.stock !== undefined && p.stock !== null && p.stock !== "" && Number.isFinite(Number(p.stock))
+                          ? Math.max(0, Math.floor(Number(p.stock)))
+                          : null,
+                      }
+                    })
+                    .sort((a, b) => a.quantity - b.quantity)
+                }
+              }
+            } catch {}
+
             return {
               rowIndex,
               id: productId,
@@ -2097,6 +2145,7 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
               reviews,
               howToUse,
               colors,
+              packOptions,
               averageRating,
               reviewCount,
               status,
@@ -2226,6 +2275,7 @@ export async function createProduct(product: {
   reviews?: ProductReviewItem[]
   howToUse?: ProductHowToStep[]
   colors?: ProductColorVariant[]
+  packOptions?: ProductPackOption[]
   status?: "Active" | "Inactive"
   length?: number
   width?: number
@@ -2258,6 +2308,7 @@ export async function createProduct(product: {
   const reviewsJson = product.reviews ? JSON.stringify(product.reviews) : "[]"
   const howToUseJson = product.howToUse ? JSON.stringify(product.howToUse) : "[]"
   const colorsJson = product.colors ? JSON.stringify(product.colors) : "[]"
+  const packOptionsJson = product.packOptions ? JSON.stringify(product.packOptions) : "[]"
   const status = product.status || "Active"
   const lengthVal = product.length != null && product.length > 0 ? product.length : ""
   const widthVal = product.width != null && product.width > 0 ? product.width : ""
@@ -2268,7 +2319,7 @@ export async function createProduct(product: {
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: "Products!A:Z",
+    range: "Products!A:AA",
     valueInputOption: "RAW",
     requestBody: {
       values: [
@@ -2299,6 +2350,7 @@ export async function createProduct(product: {
           heightVal,
           actualWeightVal,
           weightUnitVal,
+          packOptionsJson,
         ],
       ],
     },
@@ -2331,6 +2383,7 @@ export async function createProduct(product: {
     reviews: product.reviews ?? [],
     howToUse: product.howToUse ?? [],
     colors: product.colors ?? [],
+    packOptions: product.packOptions ?? [],
     status,
     createdAt: now,
     updatedAt: now,
@@ -2372,6 +2425,7 @@ export async function updateProductById(
   const updatedReviews = updates.reviews ?? existing.reviews ?? []
   const updatedHowToUse = updates.howToUse ?? existing.howToUse ?? []
   const updatedColors = updates.colors !== undefined ? updates.colors : (existing.colors ?? [])
+  const updatedPackOptions = updates.packOptions !== undefined ? updates.packOptions : (existing.packOptions ?? [])
   const updatedStatus = updates.status ?? existing.status ?? "Active"
   const now = new Date().toISOString()
 
@@ -2408,11 +2462,12 @@ export async function updateProductById(
     updatedHeight != null && updatedHeight > 0 ? updatedHeight : "",
     updatedWeight != null && updatedWeight > 0 ? updatedWeight : "",
     updatedWeightUnit || "",
+    JSON.stringify(updatedPackOptions),
   ]
 
   await sheets.spreadsheets.values.update({
     spreadsheetId,
-    range: `Products!A${existing.rowIndex}:Z${existing.rowIndex}`,
+    range: `Products!A${existing.rowIndex}:AA${existing.rowIndex}`,
     valueInputOption: "RAW",
     requestBody: {
       values: [rowValues],
@@ -2445,6 +2500,7 @@ export async function updateProductById(
     reviews: updatedReviews,
     howToUse: updatedHowToUse,
     colors: updatedColors,
+    packOptions: updatedPackOptions,
     status: updatedStatus,
     updatedAt: now,
     length: typeof updatedLength === "number" ? updatedLength : undefined,
