@@ -204,8 +204,9 @@ export default function LatestBlogs({ blogs = [] }: LatestBlogsProps) {
                             fontWeight: 700,
                             padding: "2px 8px",
                             borderRadius: 20,
-                            background: "rgba(37,99,235,0.12)",
-                            color: "#60a5fa",
+                            background: "#FFF0E5",
+                            color: "#D9570A",
+                            border: "1px solid rgba(243, 107, 18, 0.25)",
                             textTransform: "uppercase",
                             letterSpacing: "0.05em",
                           }}
