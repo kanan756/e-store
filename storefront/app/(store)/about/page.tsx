@@ -112,9 +112,9 @@ const WHY_CHOOSE = [
 
 export default function AboutPage() {
   return (
-    <main style={{ paddingTop: 120, background: "#FFFFFF" }}>
+    <main style={{ paddingTop: 76, background: "#FFFFFF" }}>
       {/* ── 1. Page Header ── */}
-      <section style={{ background: "linear-gradient(180deg, #FFF8F3 0%, #FFFFFF 100%)", padding: "64px 0 48px", borderBottom: "1px solid #E5E5E5" }}>
+      <section style={{ background: "linear-gradient(180deg, #FFF8F3 0%, #FFFFFF 100%)", padding: "36px 0 32px", borderBottom: "1px solid #E5E5E5" }}>
         <div className="W" style={{ textAlign: "center", maxWidth: 840, margin: "0 auto" }}>
           <div
             style={{
@@ -128,37 +128,37 @@ export default function AboutPage() {
               textTransform: "uppercase",
               padding: "6px 16px",
               borderRadius: 9999,
-              marginBottom: 16,
+              marginBottom: 12,
             }}
           >
             About CLASPO
           </div>
           <h1
             style={{
-              fontSize: "clamp(32px, 4.5vw, 48px)",
+              fontSize: "clamp(30px, 4.2vw, 44px)",
               fontWeight: 900,
               color: "#17191C",
               lineHeight: 1.15,
               letterSpacing: "-0.03em",
-              marginBottom: 18,
+              marginBottom: 12,
             }}
           >
             Making Everyday Living <span style={{ color: "#F36B12" }}>Smarter, Simpler,</span> and Better.
           </h1>
-          <p style={{ fontSize: 18, color: "#747474", lineHeight: 1.6, margin: 0 }}>
+          <p style={{ fontSize: 17, color: "#747474", lineHeight: 1.55, margin: 0 }}>
             Smart solutions for everyday living. Bringing thoughtful innovation, functional organization, and modern convenience to households worldwide.
           </p>
         </div>
       </section>
 
       {/* ── 2. Brand Story / Philosophy ── */}
-      <section style={{ padding: "72px 0", background: "#FFFFFF" }}>
+      <section style={{ padding: "40px 0 48px", background: "#FFFFFF" }}>
         <div className="W">
           <div
             style={{
               display: "grid",
               gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
-              gap: 48,
+              gap: 36,
               alignItems: "center",
             }}
           >
@@ -281,13 +281,13 @@ export default function AboutPage() {
       </section>
 
       {/* ── 3. Mission & Vision Dual Cards ── */}
-      <section style={{ padding: "64px 0", background: "#F5F5F5", borderTop: "1px solid #E5E5E5", borderBottom: "1px solid #E5E5E5" }}>
+      <section style={{ padding: "44px 0", background: "#F5F5F5", borderTop: "1px solid #E5E5E5", borderBottom: "1px solid #E5E5E5" }}>
         <div className="W">
           <div
             style={{
               display: "grid",
               gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))",
-              gap: 32,
+              gap: 24,
             }}
           >
             {/* Mission */}
@@ -295,7 +295,7 @@ export default function AboutPage() {
               style={{
                 background: "#FFFFFF",
                 borderRadius: 20,
-                padding: "40px 36px",
+                padding: "32px 28px",
                 border: "1px solid #E5E5E5",
                 boxShadow: "0 2px 12px rgba(0,0,0,0.03)",
               }}
@@ -332,7 +332,7 @@ export default function AboutPage() {
               style={{
                 background: "#FFFFFF",
                 borderRadius: 20,
-                padding: "40px 36px",
+                padding: "32px 28px",
                 border: "1px solid #E5E5E5",
                 boxShadow: "0 2px 12px rgba(0,0,0,0.03)",
               }}
@@ -367,9 +367,9 @@ export default function AboutPage() {
       </section>
 
       {/* ── 4. What We Offer ── */}
-      <section style={{ padding: "80px 0", background: "#FFFFFF" }}>
+      <section style={{ padding: "48px 0", background: "#FFFFFF" }}>
         <div className="W">
-          <div style={{ textAlign: "center", maxWidth: 680, margin: "0 auto 52px" }}>
+          <div style={{ textAlign: "center", maxWidth: 680, margin: "0 auto 32px" }}>
             <div
               style={{
                 display: "inline-block",
@@ -454,9 +454,9 @@ export default function AboutPage() {
       </section>
 
       {/* ── 5. Why Choose CLASPO? ── */}
-      <section style={{ padding: "80px 0", background: "#F5F5F5", borderTop: "1px solid #E5E5E5", borderBottom: "1px solid #E5E5E5" }}>
+      <section style={{ padding: "48px 0", background: "#F5F5F5", borderTop: "1px solid #E5E5E5", borderBottom: "1px solid #E5E5E5" }}>
         <div className="W">
-          <div style={{ textAlign: "center", maxWidth: 680, margin: "0 auto 52px" }}>
+          <div style={{ textAlign: "center", maxWidth: 680, margin: "0 auto 32px" }}>
             <div
               style={{
                 display: "inline-block",
@@ -545,7 +545,7 @@ export default function AboutPage() {
       </section>
 
       {/* ── 6. Shop CTA ── */}
-      <section style={{ padding: "80px 0", background: "#303638", color: "#FFFFFF" }}>
+      <section style={{ padding: "52px 0", background: "#303638", color: "#FFFFFF" }}>
         <div className="W" style={{ textAlign: "center", maxWidth: 720, margin: "0 auto" }}>
           <div
             style={{
