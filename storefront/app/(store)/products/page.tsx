@@ -7,9 +7,8 @@ export const metadata: Metadata = {
   description: "Browse our dynamic catalog of practical home solutions, space-saving storage, cleaning accessories, and everyday utilities.",
 }
 
-// Ensure dynamically fetched products from Google Sheets are always fresh
-export const dynamic = "force-dynamic"
-export const revalidate = 0
+// Revalidate every 60s via ISR (and immediately via revalidatePath on mutations)
+export const revalidate = 60
 
 export default async function ProductsPage({
   searchParams,
