@@ -101,7 +101,7 @@ export default function Cta() {
                   marginBottom: 28,
                 }}
               >
-                Whether you have questions about our kitchen gadgets, space-saving storage systems, or an ongoing order, our customer support team is always ready to assist you.
+                Whether you have questions about our Vacuum Bags, Adhesive Hooks, Towels, Water Shower Filter, Car Care Kit, or an ongoing order, our customer support team is always ready to assist you.
               </p>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 28, fontSize: 14 }}>

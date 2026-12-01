@@ -11,27 +11,27 @@ function CheckIcon() {
 const FEATS = [
   {
     t: "Practical Innovation",
-    d: "Thoughtful household tools and smart accessories designed to solve everyday problems and save valuable time.",
+    d: "Thoughtful household and vehicle essentials designed to simplify everyday storage, bathing, and cleaning tasks.",
   },
   {
-    t: "Quality-Focused Selection",
-    d: "Carefully vetted materials, sturdy build quality, and non-toxic durability built for reliable daily use.",
+    t: "Purpose-Built Selection",
+    d: "From airtight vacuum seals to multi-stage shower filtration and dense microfiber weaves, every item has a clear job.",
   },
   {
     t: "Affordable Convenience",
-    d: "Smart living solutions that elevate your home's functionality without expensive custom renovations.",
+    d: "Practical everyday upgrades that organize wardrobes, bathrooms, and cars cleanly without steep price tags.",
   },
   {
     t: "Everyday Functionality",
-    d: "Intuitive, easy-to-use products with drill-free adhesive mounts and hassle-free setups.",
+    d: "Hassle-free setups with drill-free adhesive wall hooks and inline shower fittings ready in minutes.",
   },
   {
-    t: "Customer-Centric Approach",
-    d: "Seamless ordering, prompt customer care at info@claspo.store, and secure multi-platform shopping options.",
+    t: "Customer-Centric Support",
+    d: "Seamless online checkout in INR, PIN-code shipping transparency, and responsive help at info@claspo.store.",
   },
   {
-    t: "Smarter Living",
-    d: "Transforming cluttered drawers, busy kitchens, and compact spaces into organized, peaceful environments.",
+    t: "Clean & Organized Spaces",
+    d: "Keeping wardrobes compact, bathroom water clearer, towels soft, and vehicles spotless inside and out.",
   },
 ]
 
@@ -61,8 +61,8 @@ export default function WhyUs() {
               }}
             >
               <Image
-                src="https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=1200"
-                alt="CLASPO Organized Modern Home"
+                src="https://res.cloudinary.com/zix98rqa/image/upload/v1796105989/claspo/products/blog/images/blog_shower_water_filter.jpg"
+                alt="CLASPO Water Shower Filter and plush bath towels"
                 fill
                 style={{ objectFit: "cover" }}
                 sizes="(max-width: 768px) 100vw, 50vw"

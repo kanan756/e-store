@@ -75,8 +75,10 @@ export async function POST(request: Request) {
       updatedAt: now,
     })
 
+    revalidatePath("/")
     revalidatePath("/blog")
     revalidatePath(`/blog/${slug}`)
+    revalidatePath("/api/blogs")
     revalidatePath("/secure-product-manager/blogs")
 
     return NextResponse.json({ success: true, blog }, { status: 201 })

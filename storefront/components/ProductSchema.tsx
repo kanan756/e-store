@@ -1,7 +1,7 @@
 import type { Product } from "@/lib/sheets"
 
 export function ProductSchema({ product }: { product: Product }) {
-  const BASE = process.env.NEXT_PUBLIC_STORE_URL ?? "https://clientstore.com"
+  const BASE = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
   const reviews = Array.isArray(product.reviews) ? product.reviews : []
   const reviewCount = product.reviewCount ?? reviews.length
   const averageRating =
@@ -15,7 +15,7 @@ export function ProductSchema({ product }: { product: Product }) {
     "@type": "Product",
     name: product.name,
     description: product.description ?? "",
-    image: product.imageUrl ?? "",
+    image: product.primaryImage || product.imageUrl || "",
     sku: product.sku || product.partNumber || undefined,
     brand: {
       "@type": "Brand",

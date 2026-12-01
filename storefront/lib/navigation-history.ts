@@ -103,3 +103,13 @@ export function getPreviousCustomerPath(currentPathWithSearch: string): string |
 
   return null
 }
+
+/**
+ * Clear customer navigation history from sessionStorage (e.g. on logout).
+ */
+export function clearCustomerNavigation(): void {
+  if (typeof window === "undefined") return
+  try {
+    sessionStorage.removeItem(STORAGE_KEY)
+  } catch {}
+}

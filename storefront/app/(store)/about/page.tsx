@@ -5,53 +5,13 @@ import Image from "next/image"
 export const metadata: Metadata = {
   title: "About Us | CLASPO — Smart Home Solutions & Everyday Essentials",
   description:
-    "Making Everyday Living Smarter, Simpler, and Better. Discover CLASPO's mission, vision, and curated range of innovative home, kitchen, and storage solutions.",
+    "Making Everyday Living Smarter, Simpler, and Better. Discover CLASPO's mission, vision, and practical range of home storage, bathroom, towel, and car care essentials.",
 }
 
 const WHAT_WE_OFFER = [
   {
-    title: "Kitchen Tools & Gadgets",
-    desc: "Time-saving prep tools, ergonomic utensils, and smart culinary accessories designed to simplify your everyday kitchen tasks.",
-    icon: (
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M18 2v20M6 2v20M2 12h20M7 2a5 5 0 0 1 5 5v5M17 2a5 5 0 0 0-5 5v5" />
-      </svg>
-    ),
-  },
-  {
-    title: "Home Organization & Storage",
-    desc: "Modular drawer dividers, closet organizers, and shelf decluttering essentials that bring neat elegance to your living space.",
-    icon: (
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="3" y="3" width="7" height="7" />
-        <rect x="14" y="3" width="7" height="7" />
-        <rect x="14" y="14" width="7" height="7" />
-        <rect x="3" y="14" width="7" height="7" />
-      </svg>
-    ),
-  },
-  {
-    title: "Cleaning Essentials",
-    desc: "Efficient brushes, microfiber systems, and multi-surface hygiene utilities that make keeping your home spotless effortless.",
-    icon: (
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
-      </svg>
-    ),
-  },
-  {
-    title: "Adhesive & No-Drill Solutions",
-    desc: "Heavy-duty damage-free wall hooks, floating racks, and adhesive corner mounts engineered for firm, drill-free installation.",
-    icon: (
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-      </svg>
-    ),
-  },
-  {
-    title: "Space-Saving Products",
-    desc: "Collapsible containers, stackable racks, and multi-tier compact systems maximizing every square inch of your home.",
+    title: "Vacuum Storage Solutions",
+    desc: "Airtight vacuum storage bags engineered to compress bulky blankets, winter wear, and household textiles to free up closet and luggage space.",
     icon: (
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <polyline points="4 14 10 14 10 20" />
@@ -62,8 +22,27 @@ const WHAT_WE_OFFER = [
     ),
   },
   {
-    title: "Bathroom Accessories",
-    desc: "Rust-resistant shower caddies, toothbrush sanitizing mounts, and quick-dry bath essentials blending modern style with durability.",
+    title: "Adhesive & No-Drill Mounting",
+    desc: "Damage-free self-adhesive wall hooks built with waterproof backing to hang towels, keys, and accessories without drilling into walls or tiles.",
+    icon: (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+      </svg>
+    ),
+  },
+  {
+    title: "Microfiber & Fleece Towels",
+    desc: "Plush, quick-drying towels crafted for gentle daily drying, surface wiping, glass cleaning, and lint-free household utility.",
+    icon: (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+      </svg>
+    ),
+  },
+  {
+    title: "Bathroom Water Filtration",
+    desc: "Inline multi-stage water shower filter cartridges designed to reduce chlorine, sediment, and hard-water impurities during your daily bath.",
     icon: (
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" />
@@ -72,8 +51,20 @@ const WHAT_WE_OFFER = [
     ),
   },
   {
-    title: "Smart Home Essentials",
-    desc: "Thoughtful household gadgets, cable tidies, and smart conveniences crafted to elevate the comfort of modern domestic life.",
+    title: "Automotive Cleaning & Care",
+    desc: "Complete Car Care Kits pairing plush wash mitts, detailing towels, brushes, and applicator pads inside one tidy storage pouch.",
+    icon: (
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="3" width="7" height="7" />
+        <rect x="14" y="3" width="7" height="7" />
+        <rect x="14" y="14" width="7" height="7" />
+        <rect x="3" y="14" width="7" height="7" />
+      </svg>
+    ),
+  },
+  {
+    title: "Everyday Home Convenience",
+    desc: "Practical essentials built around real routines — straightforward setup, dependable utility, and honest INR pricing with free delivery above ₹899.",
     icon: (
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
@@ -86,15 +77,15 @@ const WHAT_WE_OFFER = [
 const WHY_CHOOSE = [
   {
     title: "Practical Innovation",
-    desc: "We focus on real solutions that address daily pain points, making repetitive tasks quicker and simpler.",
+    desc: "We focus on real solutions that address daily pain points, making repetitive home and vehicle care quicker and simpler.",
   },
   {
-    title: "Quality-Focused Selection",
-    desc: "Every product is vetted for durability, safe non-toxic materials, and enduring daily performance.",
+    title: "Purpose-Built Selection",
+    desc: "Every item in our store is chosen for practical performance across wardrobe storage, wall mounting, bathing, drying, and car care.",
   },
   {
     title: "Affordable Convenience",
-    desc: "Premium home improvements shouldn't cost a fortune. We deliver high utility at accessible price points.",
+    desc: "Upgrading daily routines shouldn't require major renovations. We deliver practical utility at honest INR prices.",
   },
   {
     title: "Everyday Functionality",
@@ -176,8 +167,8 @@ export default function AboutPage() {
                 }}
               >
                 <Image
-                  src="https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=1200"
-                  alt="Modern organized home kitchen"
+                  src="https://res.cloudinary.com/zix98rqa/image/upload/v1796105988/claspo/products/blog/images/blog_vacuum_bag_storage.jpg"
+                  alt="Organized wardrobe using CLASPO Vacuum Storage Bags"
                   fill
                   style={{ objectFit: "cover" }}
                   sizes="(max-width: 768px) 100vw, 50vw"
@@ -254,10 +245,10 @@ export default function AboutPage() {
                 At <strong>CLASPO</strong>, we believe that everyday life should be easier, more organized, and more convenient. We are a modern home solutions brand dedicated to bringing smart, practical, and stylish products into your everyday routine.
               </p>
               <p style={{ fontSize: 15.5, color: "#555555", lineHeight: 1.7, marginBottom: 16 }}>
-                From innovative kitchen tools and space-saving storage solutions to cleaning essentials, adhesive accessories, and household utilities, we carefully curate products that solve real-life problems.
+                From airtight Vacuum Bags and waterproof Adhesive Hooks to plush Microfiber and Fleece Towels, Water Shower Filters, and complete Car Care Kits, we focus on products that solve real everyday problems.
               </p>
               <p style={{ fontSize: 15.5, color: "#555555", lineHeight: 1.7, marginBottom: 20 }}>
-                We focus on combining functionality, reliability, affordability, and thoughtful design to deliver products that fit naturally into modern lifestyles. Whether you&apos;re organizing your home, simplifying your kitchen, improving storage, or discovering smarter everyday essentials, CLASPO is here to make a difference.
+                We combine practical functionality, straightforward installation, honest pricing, and thoughtful design so our essentials fit naturally into modern households across India. Whether you&apos;re reclaiming wardrobe space, upgrading daily showers, or keeping your car spotless, CLASPO is built to help.
               </p>
               <div
                 style={{
@@ -359,7 +350,7 @@ export default function AboutPage() {
                 Our Vision
               </h3>
               <p style={{ fontSize: 15.5, color: "#747474", lineHeight: 1.7, margin: 0 }}>
-                To become a trusted destination for innovative home and utility products, helping households discover smarter ways to organize, manage, and improve their everyday lives.
+                To be a trusted destination for quality everyday essentials, delivering reliable products and a seamless shopping experience that customers can count on.
               </p>
             </div>
           </div>
@@ -487,7 +478,7 @@ export default function AboutPage() {
               Why Choose CLASPO?
             </h2>
             <p style={{ fontSize: 16, color: "#747474", lineHeight: 1.6, margin: 0 }}>
-              Practical innovation, quality materials, and everyday simplicity designed around you.
+              Practical innovation, dependable design, and everyday simplicity built around real homes.
             </p>
           </div>
 
@@ -576,11 +567,11 @@ export default function AboutPage() {
             Ready to Upgrade Your Home?
           </h2>
           <p style={{ fontSize: 16, color: "rgba(255,255,255,0.85)", lineHeight: 1.65, marginBottom: 32 }}>
-            Explore our curated catalog of smart home essentials, kitchen organizers, and everyday utilities with fast shipping and dependable quality.
+            Explore our range of Vacuum Bags, Adhesive Hooks, Soft Towels, Water Shower Filters, and Car Care Kits with free shipping on orders above ₹899.
           </p>
           <div style={{ display: "flex", gap: 14, justifyContent: "center", flexWrap: "wrap" }}>
             <Link
-              href="/shop"
+              href="/products"
               style={{
                 background: "#F36B12",
                 color: "#FFFFFF",

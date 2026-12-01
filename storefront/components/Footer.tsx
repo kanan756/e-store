@@ -55,7 +55,7 @@ function IcoInsta() {
 
 const QUICK_LINKS = [
   { label: "Home", href: "/" },
-  { label: "Shop", href: "/shop" },
+  { label: "Shop", href: "/products" },
   { label: "Products", href: "/products" },
   { label: "About Us", href: "/about" },
   { label: "Contact", href: "/contact" },
@@ -65,8 +65,8 @@ const QUICK_LINKS = [
 const CUSTOMER_SUPPORT = [
   { label: "Contact Us", href: "/contact" },
   { label: "Track Order", href: "/track-order" },
-  { label: "Shipping Information", href: "/terms#shipping" },
-  { label: "Return & Refund Policy", href: "/terms#returns" },
+  { label: "Shipping Information", href: "/terms" },
+  { label: "Return & Refund Policy", href: "/terms" },
   { label: "Privacy Policy", href: "/privacy" },
   { label: "Terms & Conditions", href: "/terms" },
 ]

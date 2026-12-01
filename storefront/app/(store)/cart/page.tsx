@@ -3,7 +3,7 @@ import CartClient from "./CartClient"
 
 export const metadata: Metadata = {
   title: "Shopping Cart",
-  description: "Review your selected wire harness and cable assembly products before checkout.",
+  description: "Review your selected CLASPO products before proceeding to checkout.",
   robots: { index: false },
 }
 

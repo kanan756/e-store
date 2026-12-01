@@ -1,7 +1,10 @@
 import Link from "next/link"
-import { notFound } from "next/navigation"
-import { getProductById } from "@/lib/sheets"
+import { redirect } from "next/navigation"
+import { getProductManagerSession } from "@/lib/pm-auth"
+import { getProductById, invalidateProductsCache } from "@/lib/sheets"
 import ProductForm from "../../../ProductForm"
+
+export const dynamic = "force-dynamic"
 
 export const metadata = {
   title: "Edit Product – CLASPO Product Manager",
@@ -12,7 +15,13 @@ export default async function EditProductPage({
 }: {
   params: Promise<{ productId: string }>
 }) {
+  const session = await getProductManagerSession()
+  if (!session) {
+    redirect("/secure-product-login?error=unauthorized")
+  }
+
   const { productId } = await params
+  invalidateProductsCache()
   const product = await getProductById(productId)
 
   if (!product) {

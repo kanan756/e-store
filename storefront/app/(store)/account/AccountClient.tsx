@@ -300,7 +300,7 @@ export default function AccountClient() {
           </Link>
 
           <Link
-            href="/shop"
+            href="/products"
             style={{
               background: "#FFFFFF",
               border: "1px solid #E5E5E5",
@@ -312,7 +312,7 @@ export default function AccountClient() {
           >
             <div style={{ fontSize: 12, fontWeight: 700, color: "#747474", textTransform: "uppercase" }}>Wishlist Saved</div>
             <div style={{ fontSize: 26, fontWeight: 900, color: "#17191C", marginTop: 6 }}>{wishlistCount} items</div>
-            <div style={{ fontSize: 12, color: "#F36B12", fontWeight: 700, marginTop: 4 }}>Explore shop &rarr;</div>
+            <div style={{ fontSize: 12, color: "#F36B12", fontWeight: 700, marginTop: 4 }}>Browse products &rarr;</div>
           </Link>
 
           <Link
@@ -586,7 +586,7 @@ export default function AccountClient() {
                       Explore our collections and make your everyday living simpler and smarter.
                     </p>
                     <Link
-                      href="/shop"
+                      href="/products"
                       style={{
                         display: "inline-block",
                         padding: "12px 24px",

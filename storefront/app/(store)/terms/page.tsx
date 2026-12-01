@@ -50,7 +50,7 @@ export default function TermsPage() {
           <section>
             <h2 style={{ fontSize: 20, marginBottom: 12 }}>5. Governing Law & Jurisdiction</h2>
             <p style={{ color: "var(--text2)" }}>
-              These Terms will be governed by and interpreted in accordance with the laws of the State of Michigan, and you submit to the non-exclusive jurisdiction of the state and federal courts located in Michigan for the resolution of any disputes.
+              These Terms will be governed by and interpreted in accordance with the laws of India, and you submit to the jurisdiction of the courts located in Ahmedabad, Gujarat for the resolution of any disputes.
             </p>
           </section>
         </div>

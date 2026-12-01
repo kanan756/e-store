@@ -9,15 +9,16 @@ import About from "@/components/About"
 import Testimonials from "@/components/Testimonials"
 import LatestBlogs from "@/components/LatestBlogs"
 import Cta from "@/components/Cta"
+import FreeShippingBanner from "@/components/FreeShippingBanner"
 
 export const metadata: Metadata = {
   title: "CLASPO – Smart Home Solutions & Everyday Essentials",
   description:
-    "Discover smart home solutions, kitchen essentials, storage products, cleaning accessories, and practical everyday products at CLASPO.",
+    "Discover airtight Vacuum Bags, drill-free Adhesive Hooks, plush Microfiber & Fleece Towels, Water Shower Filters, and Car Care Kits at CLASPO.",
   openGraph: {
     title: "CLASPO – Smart Home Solutions & Everyday Essentials",
     description:
-      "Discover smart home solutions, kitchen essentials, storage products, cleaning accessories, and practical everyday products at CLASPO.",
+      "Discover airtight Vacuum Bags, drill-free Adhesive Hooks, plush Microfiber & Fleece Towels, Water Shower Filters, and Car Care Kits at CLASPO.",
     url: "https://claspo.store",
     siteName: "CLASPO",
     type: "website",
@@ -34,6 +35,8 @@ export default async function HomePage() {
 
   return (
     <>
+      <FreeShippingBanner variant="floating" />
+
       {/* 1. Hero Section */}
       <Hero />
 

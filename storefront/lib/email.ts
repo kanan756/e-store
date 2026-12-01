@@ -87,7 +87,7 @@ export async function sendOrderStatusEmail({
   const icon = STATUS_ICONS[status] ?? "📋"
   const color = STATUS_COLORS[status] ?? "#2563eb"
   const fromName = process.env.EMAIL_FROM_NAME ?? "CLASPO"
-  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://clientstore.com"
+  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
 
   // Escaped aliases — applied to every user-sourced or admin-sourced string
   // before interpolation into HTML to prevent XSS in email clients.
@@ -224,7 +224,7 @@ export async function sendOrderConfirmationEmail({
   amount: number
 }) {
   const fromName = process.env.EMAIL_FROM_NAME ?? "CLASPO"
-  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://clientstore.com"
+  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
 
   const eName     = escapeHtml(customerName)
   const eOrderId  = escapeHtml(orderId)
@@ -359,7 +359,7 @@ export async function sendInquiryReplyEmail({
   replyMessage: string
 }) {
   const fromName = process.env.EMAIL_FROM_NAME ?? "CLASPO"
-  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://clientstore.com"
+  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
 
   const eName     = escapeHtml(customerName)
   const eSubject  = escapeHtml(originalSubject)
@@ -429,7 +429,7 @@ export async function sendInquiryReplyEmail({
 
 export async function sendNewsletterWelcomeEmail({ to }: { to: string }) {
   const fromName = process.env.EMAIL_FROM_NAME ?? "CLASPO"
-  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://clientstore.com"
+  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
 
   const eFromName = escapeHtml(fromName)
 

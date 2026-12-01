@@ -12,24 +12,24 @@ function StarRating() {
 
 const REVIEWS = [
   {
-    quote: "The 360° rotating spice organizer and under-sink sliding rack completely transformed our kitchen. It doubled our usable cabinet space, and the build quality feels super sturdy and smooth.",
+    quote: "The CLASPO Vacuum Bags compressed all our heavy winter blankets down neatly onto one upper cupboard shelf, keeping everything protected from dust and cupboard humidity.",
     author: "Priya S.",
-    location: "Home Organization Enthusiast",
-    verified: "Verified Buyer",
+    location: "Vacuum Bag Customer",
+    verified: "Home Storage",
     rating: 5,
   },
   {
-    quote: "The heavy-duty adhesive wall hooks hold securely in our bathroom without any drilling or tile damage. Finally a home solutions brand that delivers reliable, damage-free mounting accessories!",
+    quote: "The waterproof Adhesive Hooks hold towels firmly on our bathroom tiles with zero drilling or wall marks, and the Water Shower Filter feels noticeably gentler on hair and skin.",
     author: "Rahul M.",
-    location: "Apartment Resident",
-    verified: "Verified Buyer",
+    location: "Adhesive Hooks & Filter Customer",
+    verified: "Bathroom Utility",
     rating: 5,
   },
   {
-    quote: "CLASPO's modular drawer dividers and deep-cleaning brush set are thoughtfully designed. Everything in our kitchen and pantry now has an organized place. Truly smart home solutions.",
+    quote: "Love the Microfiber Towels and Car Care Kit — soft enough for glass and exterior panels, and all the wash mitts, brushes, and applicator pads fit cleanly back into the pouch.",
     author: "Ananya D.",
-    location: "Busy Homemaker",
-    verified: "Verified Buyer",
+    location: "Car Care Kit Customer",
+    verified: "Cleaning & Auto Care",
     rating: 5,
   },
 ]

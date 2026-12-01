@@ -6,25 +6,25 @@ import Image from "next/image"
 const PROMOTIONS = [
   {
     id: "promo-1",
-    tag: "FEATURED DEAL",
-    badge: "SAVE 20%",
-    title: "Space-Saving Home Storage & Organization",
-    description: "Vacuum storage bags, heavy-duty damage-free adhesive hooks, and organizers that maximize living space effortlessly.",
-    cta: "Shop Home Storage",
-    href: "/products",
-    img: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?q=80&w=800",
+    tag: "SPACE SAVERS",
+    badge: "FROM ₹99",
+    title: "Vacuum Bags & Drill-Free Adhesive Hooks",
+    description: "Compress seasonal blankets cleanly inside airtight Vacuum Bags and keep daily towels, keys, and bags hung without drilling.",
+    cta: "Shop Storage & Hooks",
+    href: "/products/vacuum-bag",
+    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796105982/claspo/products/prod_1795526951968/images/vacuum_bag_primary.jpg",
     bgColor: "#FFFFFF",
     borderColor: "#E5E5E5",
   },
   {
     id: "promo-2",
-    tag: "SPECIAL OFFER",
-    badge: "UP TO 15% OFF",
-    title: "Premium Cleaning & Everyday Utility",
-    description: "Ultra-absorbent microfiber cloths, plush fleece towels, and high-efficiency bathroom water filters for a cleaner lifestyle.",
-    cta: "Shop Cleaning & Utility",
-    href: "/products",
-    img: "https://images.unsplash.com/photo-1581578731548-c64695cc6952?q=80&w=800",
+    tag: "EVERYDAY CARE",
+    badge: "COMPLETE RANGE",
+    title: "Shower Filtration, Towels & Car Care Kit",
+    description: "Pair our multi-stage Water Shower Filter and soft Microfiber & Fleece Towels with our all-in-one Car Care Kit.",
+    cta: "Shop Car & Home Care",
+    href: "/products/car-care-kit",
+    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796105987/claspo/products/prod_car_care_kit/images/car_care_kit_primary.jpg",
     bgColor: "#FFF8F3",
     borderColor: "#E5E5E5",
   },
@@ -118,11 +118,11 @@ export default function PromotionalBanners() {
                 marginBottom: 28,
               }}
             >
-              Discover smart everyday essentials that make your home more organized, efficient, and convenient &mdash; engineered for modern living.
+              From airtight Vacuum Bags and waterproof Adhesive Hooks to plush Towels, Water Shower Filters, and Car Care Kits &mdash; practical tools made for everyday Indian homes.
             </p>
             <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
               <Link
-                href="/shop"
+                href="/products"
                 style={{
                   background: "#FFFFFF",
                   color: "#D9570A",
@@ -146,11 +146,11 @@ export default function PromotionalBanners() {
                   e.currentTarget.style.background = "#FFFFFF"
                 }}
               >
-                <span>Shop Featured Deals</span>
+                <span>Shop CLASPO Catalog</span>
                 <span>&rarr;</span>
               </Link>
               <Link
-                href="/products"
+                href="/about"
                 style={{
                   background: "rgba(255, 255, 255, 0.15)",
                   color: "#FFFFFF",
@@ -172,7 +172,7 @@ export default function PromotionalBanners() {
                   e.currentTarget.style.background = "rgba(255, 255, 255, 0.15)"
                 }}
               >
-                <span>Explore Catalog</span>
+                <span>Our Story</span>
               </Link>
             </div>
           </div>
@@ -192,8 +192,8 @@ export default function PromotionalBanners() {
               }}
             >
               <Image
-                src="https://images.unsplash.com/photo-1556911220-e15b29be8c8f?q=80&w=800"
-                alt="Upgrade Your Home with CLASPO"
+                src="https://res.cloudinary.com/zix98rqa/image/upload/v1796105988/claspo/products/blog/images/blog_vacuum_bag_storage.jpg"
+                alt="Organized wardrobe using CLASPO Vacuum Storage Bags"
                 fill
                 style={{ objectFit: "cover" }}
                 sizes="(max-width: 768px) 100vw, 50vw"
@@ -394,14 +394,14 @@ export default function PromotionalBanners() {
                 Free Shipping Available
               </div>
               <div style={{ fontSize: 18, fontWeight: 800, marginTop: 2 }}>
-                Enjoy Free Standard Delivery on all orders over ₹999
+                Orders above ₹899 qualify for Free Standard Delivery
               </div>
             </div>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <Link
-              href="/shop"
+              href="/products"
               style={{
                 background: "#F36B12",
                 color: "#FFFFFF",
@@ -423,7 +423,7 @@ export default function PromotionalBanners() {
                 e.currentTarget.style.background = "#F36B12"
               }}
             >
-              Shop All Offers
+              Browse All Products
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <line x1="5" y1="12" x2="19" y2="12" />
                 <polyline points="12,5 19,12 12,19" />

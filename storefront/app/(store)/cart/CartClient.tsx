@@ -13,6 +13,7 @@ import { useCart } from "@/context/cart-context"
 import { formatPrice } from "@/lib/format"
 import BackButton from "@/components/BackButton"
 import ClaspoLoader from "@/components/ClaspoLoader"
+import FreeShippingBanner from "@/components/FreeShippingBanner"
 
 function ArrowIcon() {
   return (
@@ -175,7 +176,7 @@ export default function CartClient() {
           <BackButton fallbackRoute="/" />
         </div>
 
-        <div style={{ marginBottom: 36, display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
+        <div style={{ marginBottom: 24, display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 12 }}>
           <div>
             <div className="lbl" style={{ marginBottom: 12 }}>YOUR CART</div>
             <h1 className="D3">Shopping Cart</h1>
@@ -186,6 +187,8 @@ export default function CartClient() {
             </span>
           )}
         </div>
+
+        <FreeShippingBanner variant="cart" />
 
         {/* Price Change Notification Banner */}
         {priceChanges.length > 0 && !priceChangeConfirmed && (
@@ -339,10 +342,9 @@ export default function CartClient() {
 
                     {/* Details */}
                     <div>
-                      <div style={{ fontFamily: "var(--font-sora)", fontWeight: 700, fontSize: 16, marginBottom: 4, color: "#17191C" }}>
+                      <div style={{ fontFamily: "var(--font-sora)", fontWeight: 700, fontSize: 16, marginBottom: 6, color: "#17191C" }}>
                         {item.name}
                       </div>
-                      <div style={{ fontSize: 13, color: "#747474", marginBottom: item.selectedColor || item.selectedPack ? 4 : 6 }}>{item.category}</div>
                       {item.selectedPack && (
                         <div style={{ display: "inline-flex", alignItems: "center", gap: 6, marginBottom: 6, marginRight: 8, fontSize: 12, fontWeight: 700, color: "#D9570A", background: "#FFF5EE", border: "1px solid #FED7AA", padding: "2px 8px", borderRadius: 6 }}>
                           <span>{item.selectedPack.label}</span>

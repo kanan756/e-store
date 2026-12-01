@@ -82,11 +82,13 @@ export async function PUT(
 
     await updateBlog(blog.rowIndex, updates)
 
+    revalidatePath("/")
     revalidatePath("/blog")
     revalidatePath(`/blog/${blog.slug}`)
     if (updates.slug && updates.slug !== blog.slug) {
       revalidatePath(`/blog/${updates.slug}`)
     }
+    revalidatePath("/api/blogs")
     revalidatePath("/secure-product-manager/blogs")
 
     return NextResponse.json({ success: true })
@@ -119,8 +121,10 @@ export async function PATCH(
 
     await updateBlogPublished(blog.rowIndex, body.published)
 
+    revalidatePath("/")
     revalidatePath("/blog")
     revalidatePath(`/blog/${blog.slug}`)
+    revalidatePath("/api/blogs")
     revalidatePath("/secure-product-manager/blogs")
 
     return NextResponse.json({ success: true, published: body.published })
@@ -153,8 +157,10 @@ export async function DELETE(
       await deleteProductMedia(blog.imagePublicId, "image").catch(() => {})
     }
 
+    revalidatePath("/")
     revalidatePath("/blog")
     revalidatePath(`/blog/${blog.slug}`)
+    revalidatePath("/api/blogs")
     revalidatePath("/secure-product-manager/blogs")
 
     return NextResponse.json({ success: true })

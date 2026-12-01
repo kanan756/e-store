@@ -45,7 +45,7 @@ export default function About() {
           </p>
 
           <p style={{ fontSize: 16, color: "#747474", lineHeight: 1.7, marginBottom: 36 }}>
-            From innovative kitchen tools and space-saving storage solutions to cleaning essentials, adhesive accessories, and household utilities, we carefully curate products that solve real-life problems. Our philosophy is simple: useful innovation should make everyday tasks effortless.
+            From airtight Vacuum Bags and drill-free Adhesive Hooks to plush Microfiber and Fleece Towels, Water Shower Filters, and complete Car Care Kits, we focus on practical products that solve everyday problems. Our philosophy is simple: useful design should make daily routines effortless.
           </p>
 
           {/* 3 Metric / Value Badges */}
@@ -85,13 +85,13 @@ export default function About() {
               }}
             >
               <div style={{ fontSize: 24, fontWeight: 900, color: "#F36B12", marginBottom: 4 }}>
-                100% Vetted
+                Built for Use
               </div>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#17191C" }}>
-                Quality Selection
+                Practical Selection
               </div>
               <div style={{ fontSize: 12.5, color: "#747474", marginTop: 4 }}>
-                Sturdy, safe, and durable materials built to last
+                Dependable everyday essentials for home and vehicle care
               </div>
             </div>
 

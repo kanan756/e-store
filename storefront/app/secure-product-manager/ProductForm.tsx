@@ -365,10 +365,12 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     } else {
       const newReview: ProductReviewItem = {
         id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        productId: initialData?.id || productId || undefined,
         reviewerName: reviewerName.trim(),
         title: reviewTitle.trim(),
         description: reviewDescription.trim(),
         rating: reviewRating,
+        verified: false,
         createdAt: new Date().toISOString(),
       }
       setReviews((prev) => [...prev, newReview])
@@ -2212,15 +2214,39 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 6 }}>
                         <div>
-                          <div style={{ color: "#F36B12", fontSize: 14, letterSpacing: 1, marginBottom: 4 }}>
-                            {"★".repeat(rev.rating)}
-                            <span style={{ color: "#D1D5DB" }}>{"★".repeat(5 - rev.rating)}</span>
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                            <span style={{ color: "#F36B12", fontSize: 14, letterSpacing: 1 }}>
+                              {"★".repeat(rev.rating)}
+                              <span style={{ color: "#D1D5DB" }}>{"★".repeat(5 - rev.rating)}</span>
+                            </span>
+                            {(rev.verified ?? Boolean(rev.orderId)) ? (
+                              <span style={{ fontSize: 11, fontWeight: 700, color: "#047857", background: "#ECFDF5", border: "1px solid #A7F3D0", padding: "2px 8px", borderRadius: 999 }}>
+                                ✓ Verified Purchase
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: 11, fontWeight: 700, color: "#4B5563", background: "#F3F4F6", border: "1px solid #E5E7EB", padding: "2px 8px", borderRadius: 999 }}>
+                                Curated Entry
+                              </span>
+                            )}
                           </div>
                           <div style={{ fontSize: 14.5, fontWeight: 700, color: "#17191C" }}>
                             {rev.title}
                           </div>
-                          <div style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }}>
-                            By <strong style={{ color: "#374151" }}>{rev.reviewerName}</strong>
+                          <div style={{ fontSize: 12, color: "#6B7280", marginTop: 2, display: "flex", flexWrap: "wrap", gap: 8 }}>
+                            <span>
+                              By <strong style={{ color: "#374151" }}>{rev.reviewerName}</strong>
+                            </span>
+                            {rev.reviewerEmail && <span>({rev.reviewerEmail})</span>}
+                            {rev.orderId && <span style={{ fontFamily: "monospace" }}>Order: {rev.orderId}</span>}
+                            {rev.createdAt && (
+                              <span>
+                                {new Date(rev.createdAt).toLocaleDateString("en-IN", {
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                })}
+                              </span>
+                            )}
                           </div>
                         </div>
 
