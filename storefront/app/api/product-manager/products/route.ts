@@ -61,6 +61,11 @@ const packOptionSchema = z.object({
   available: z.boolean().default(true),
   activeStock: z.number().int().min(0, "Pack active stock cannot be negative").optional().nullable(),
   stock: z.number().int().min(0, "Pack stock cannot be negative").optional().nullable(),
+  length: z.number().positive("Pack length must be positive (cm)").optional().nullable(),
+  width: z.number().positive("Pack width must be positive (cm)").optional().nullable(),
+  height: z.number().positive("Pack height must be positive (cm)").optional().nullable(),
+  actualWeight: z.number().positive("Pack weight must be positive").optional().nullable(),
+  weightUnit: z.enum(["g", "kg"]).optional().nullable(),
 })
 
 const createProductSchema = z

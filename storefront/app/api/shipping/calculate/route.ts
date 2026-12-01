@@ -28,6 +28,14 @@ const calculateShippingSchema = z.object({
         productId: z.string().optional(),
         handle: z.string().optional(),
         quantity: z.number().int().positive().max(1000),
+        selectedPack: z
+          .object({
+            id: z.string(),
+            quantity: z.number().int().min(1),
+            label: z.string().optional(),
+          })
+          .nullable()
+          .optional(),
       })
     )
     .min(1, "At least one product item is required."),
@@ -91,8 +99,27 @@ export async function POST(request: Request) {
         )
       }
 
+      let productForShipping = match
+      if (item.selectedPack && Array.isArray(match.packOptions) && match.packOptions.length > 0) {
+        const matchedPack = match.packOptions.find(
+          (p) => p.id === item.selectedPack!.id || p.quantity === item.selectedPack!.quantity
+        )
+        if (matchedPack) {
+          productForShipping = {
+            ...match,
+            price: matchedPack.price,
+            discountPrice: matchedPack.discountPrice ?? null,
+            length: matchedPack.length ?? match.length,
+            width: matchedPack.width ?? match.width,
+            height: matchedPack.height ?? match.height,
+            actualWeight: matchedPack.actualWeight ?? match.actualWeight,
+            weightUnit: matchedPack.weightUnit ?? match.weightUnit,
+          }
+        }
+      }
+
       resolvedItems.push({
-        product: match,
+        product: productForShipping,
         quantity: item.quantity,
       })
     }

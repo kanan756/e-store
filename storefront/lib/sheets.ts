@@ -438,6 +438,11 @@ export interface ProductPackOption {
   available: boolean
   activeStock?: number | null
   stock?: number | null
+  length?: number | null
+  width?: number | null
+  height?: number | null
+  actualWeight?: number | null
+  weightUnit?: "g" | "kg" | null
 }
 
 export type { Category } from "./categories"
@@ -2112,6 +2117,19 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
                         stock: p.stock !== undefined && p.stock !== null && p.stock !== "" && Number.isFinite(Number(p.stock))
                           ? Math.max(0, Math.floor(Number(p.stock)))
                           : null,
+                        length: p.length !== undefined && p.length !== null && p.length !== "" && Number.isFinite(Number(p.length)) && Number(p.length) > 0
+                          ? Number(p.length)
+                          : null,
+                        width: p.width !== undefined && p.width !== null && p.width !== "" && Number.isFinite(Number(p.width)) && Number(p.width) > 0
+                          ? Number(p.width)
+                          : null,
+                        height: p.height !== undefined && p.height !== null && p.height !== "" && Number.isFinite(Number(p.height)) && Number(p.height) > 0
+                          ? Number(p.height)
+                          : null,
+                        actualWeight: p.actualWeight !== undefined && p.actualWeight !== null && p.actualWeight !== "" && Number.isFinite(Number(p.actualWeight)) && Number(p.actualWeight) > 0
+                          ? Number(p.actualWeight)
+                          : null,
+                        weightUnit: (p.weightUnit === "kg" ? "kg" : p.weightUnit === "g" ? "g" : null) as "g" | "kg" | null,
                       }
                     })
                     .sort((a, b) => a.quantity - b.quantity)

@@ -207,6 +207,9 @@ export default function CheckoutClient() {
               productId: i.productId || i.id,
               handle: i.id,
               quantity: i.quantity,
+              selectedPack: i.selectedPack
+                ? { id: i.selectedPack.id, quantity: i.selectedPack.quantity, label: i.selectedPack.label }
+                : null,
             })),
           }),
         })
