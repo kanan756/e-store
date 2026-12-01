@@ -66,6 +66,12 @@ function withTTL<T extends (...args: any[]) => Promise<any>>(
   return wrapped
 }
 
+// Use Node's native Web fetch (undici) instead of gaxios's default node-fetch v3
+// so responses expose standard ReadableStream bodies rather than zlib.Gunzip
+// streams whose deprecated `bytesRead` getter triggers [DEP0108] in React dev I/O tracing.
+const nativeFetch: typeof fetch = (...args) => globalThis.fetch(...args)
+google.options({ fetchImplementation: nativeFetch })
+
 // ── Auth & Sheet ID Helpers ───────────────────────────────────────────────────
 let cachedAuth: any = null
 
@@ -84,6 +90,11 @@ export function getAuth() {
       private_key: privateKey,
     },
     scopes: ["https://www.googleapis.com/auth/spreadsheets"],
+    clientOptions: {
+      transporterOptions: {
+        fetchImplementation: nativeFetch,
+      },
+    },
   })
 
   return cachedAuth
