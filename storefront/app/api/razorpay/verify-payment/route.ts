@@ -98,6 +98,8 @@ export async function POST(request: Request) {
       quantity: Math.max(1, Number(item.qty) || 1),
       colorName: item.cname,
       colorId: item.cid,
+      packId: item.packId,
+      packQuantity: item.packQty ? Number(item.packQty) : undefined,
     }))
 
     // Deduct stock in Google Sheets
