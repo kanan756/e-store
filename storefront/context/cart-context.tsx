@@ -158,6 +158,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
       const updated: CartItem[] = target.map((existing, idx) => {
         const existingColorKey = normalizeColorKey(existing.selectedColor?.name)
+        const existingPackKey = normalizePackKey(existing.selectedPack)
         const match =
           data.items[idx] ??
           data.items.find(
@@ -165,7 +166,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
               ((existing.productId && s.productId === existing.productId) ||
                 s.legacyId === existing.id ||
                 s.id === existing.id) &&
-              normalizeColorKey(s.selectedColor?.name) === existingColorKey
+              normalizeColorKey(s.selectedColor?.name) === existingColorKey &&
+              normalizePackKey(s.selectedPack) === existingPackKey
           )
         if (!match) return existing
 

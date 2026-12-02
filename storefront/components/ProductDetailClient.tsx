@@ -19,6 +19,7 @@ import { useSession } from "next-auth/react"
 import { useCart } from "@/context/cart-context"
 import type { Product, ProductReviewItem } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
+import { getEffectivePricing } from "@/lib/pricing"
 import BackButton from "@/components/BackButton"
 
 export interface UnifiedMediaItem {
@@ -329,18 +330,53 @@ export default function ProductDetailClient({ product }: { product: Product }) {
     [availablePacks, selectedPackId]
   )
 
+  // Restore selected pack from URL (?pack=...) on mount so refreshes preserve pack pricing
+  useEffect(() => {
+    if (typeof window === "undefined" || availablePacks.length === 0) return
+    const packParam = new URLSearchParams(window.location.search).get("pack")
+    if (!packParam) return
+    const matched = availablePacks.find((p) => p.id === packParam)
+    if (matched) {
+      setSelectedPackId(matched.id)
+    }
+  }, [availablePacks])
+
+  const handleSelectPack = useCallback((packId: string, packStock?: number | null) => {
+    setSelectedPackId(packId)
+    if (packStock != null) {
+      setQuantity((q) => (q > packStock ? Math.max(1, packStock) : q))
+    }
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href)
+      url.searchParams.set("pack", packId)
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
+    }
+  }, [])
+
   const isInactive = product.status === "Inactive"
   const isOutOfStock = !product.inStock || (product.stock !== undefined && product.stock <= 0) || allColorsUnavailable || allPacksUnavailable
-  const activeRegularPrice = selectedPack ? selectedPack.price : product.price
-  const activeDiscountPrice = selectedPack ? selectedPack.discountPrice : product.discountPrice
-  const hasDiscount = activeDiscountPrice != null && activeDiscountPrice > 0 && activeDiscountPrice < activeRegularPrice
-  const effectivePrice = hasDiscount ? activeDiscountPrice! : activeRegularPrice
+  const activePricing = useMemo(
+    () =>
+      getEffectivePricing({
+        price: selectedPack ? selectedPack.price : product.price,
+        discountPrice: selectedPack ? selectedPack.discountPrice : product.discountPrice,
+      }),
+    [product.discountPrice, product.price, selectedPack]
+  )
+  const activeRegularPrice = activePricing.regularPrice
+  const activeDiscountPrice = activePricing.discountPrice
+  const hasDiscount = activePricing.hasDiscount
+  const effectivePrice = activePricing.sellingPrice
+  const discountPercent = activePricing.discountPercent
   const baseMaxStock = product.stock && product.stock > 0 ? product.stock : 999
   const colorMax = selectedColor?.stock != null ? Math.max(1, selectedColor.stock) : baseMaxStock
   const packMax = selectedPack?.stock != null ? Math.max(1, selectedPack.stock) : baseMaxStock
   const maxStock = Math.min(baseMaxStock, colorMax, packMax)
   const itemsSubtotal = effectivePrice * quantity
   const totalSubtotal = effectivePrice > 0 ? itemsSubtotal : 0
+  const callbackProductUrl = selectedPack
+    ? `${productUrl}?pack=${encodeURIComponent(selectedPack.id)}`
+    : productUrl
 
   const handleAddToCart = useCallback(() => {
     if (availableColors.length > 0 && !selectedColor) {
@@ -349,7 +385,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
       return
     }
     if (!session?.user) {
-      router.push(`/login?callbackUrl=${encodeURIComponent(productUrl)}&message=${encodeURIComponent(loginMessage)}`)
+      router.push(`/login?callbackUrl=${encodeURIComponent(callbackProductUrl)}&message=${encodeURIComponent(loginMessage)}`)
       return
     }
     setColorError("")
@@ -383,7 +419,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
     setAdding(false)
     setAdded(true)
     setTimeout(() => setAdded(false), 2500)
-  }, [activeDiscountPrice, activeRegularPrice, addItem, availableColors.length, effectivePrice, hasDiscount, mediaItems, product.category, product.id, product.imageUrl, product.inStock, product.name, product.productId, product.stock, productHandle, productUrl, quantity, router, selectedColor, selectedPack, session])
+  }, [activeDiscountPrice, activeRegularPrice, addItem, availableColors.length, callbackProductUrl, effectivePrice, hasDiscount, mediaItems, product.category, product.id, product.imageUrl, product.inStock, product.name, product.productId, product.stock, productHandle, quantity, router, selectedColor, selectedPack, session])
 
   const handlePlaceOrder = useCallback(() => {
     if (availableColors.length > 0 && !selectedColor) {
@@ -392,7 +428,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
       return
     }
     if (!session?.user) {
-      router.push(`/login?callbackUrl=${encodeURIComponent(productUrl)}&message=${encodeURIComponent(loginMessage)}`)
+      router.push(`/login?callbackUrl=${encodeURIComponent(callbackProductUrl)}&message=${encodeURIComponent(loginMessage)}`)
       return
     }
     setColorError("")
@@ -424,7 +460,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
       })
     }
     router.push("/checkout")
-  }, [activeDiscountPrice, activeRegularPrice, addItem, availableColors.length, effectivePrice, hasDiscount, mediaItems, product.category, product.id, product.imageUrl, product.inStock, product.name, product.productId, product.stock, productHandle, productUrl, quantity, router, selectedColor, selectedPack, session])
+  }, [activeDiscountPrice, activeRegularPrice, addItem, availableColors.length, callbackProductUrl, effectivePrice, hasDiscount, mediaItems, product.category, product.id, product.imageUrl, product.inStock, product.name, product.productId, product.stock, productHandle, quantity, router, selectedColor, selectedPack, session])
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -751,7 +787,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                       {formatPrice(activeRegularPrice)}
                     </span>
                     <span style={{ background: "#ECFDF5", color: "#059669", fontSize: 12, fontWeight: 800, padding: "4px 10px", borderRadius: 4 }}>
-                      SAVE {Math.round(((activeRegularPrice - activeDiscountPrice!) / activeRegularPrice) * 100)}%
+                      SAVE {discountPercent}%
                     </span>
                   </div>
                 ) : (
@@ -803,12 +839,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                           key={p.id}
                           type="button"
                           disabled={!isAvail}
-                          onClick={() => {
-                            setSelectedPackId(p.id)
-                            if (p.stock != null && quantity > p.stock) {
-                              setQuantity(Math.max(1, p.stock))
-                            }
-                          }}
+                          onClick={() => handleSelectPack(p.id, p.stock)}
                           aria-checked={isSelected}
                           role="radio"
                           style={{
@@ -1474,7 +1505,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                   </span>
                   {hasDiscount && (
                     <span style={{ fontSize: 13.5, color: "#9CA3AF", textDecoration: "line-through" }}>
-                      {formatPrice(product.price)}
+                      {formatPrice(activeRegularPrice)}
                     </span>
                   )}
                 </div>
@@ -1648,7 +1679,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                   </span>
                   {hasDiscount && (
                     <span style={{ fontSize: 12.5, color: "#9CA3AF", textDecoration: "line-through" }}>
-                      {formatPrice(product.price)}
+                      {formatPrice(activeRegularPrice)}
                     </span>
                   )}
                 </div>
