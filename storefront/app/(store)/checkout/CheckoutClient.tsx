@@ -157,6 +157,12 @@ export default function CheckoutClient() {
     dimensions?: { length: number; width: number; height: number }
   } | null>(null)
 
+  // CLASPO Wallet State
+  const [walletBalance, setWalletBalance] = useState<number>(0)
+  const [walletLoading, setWalletLoading] = useState<boolean>(false)
+  const [useWallet, setUseWallet] = useState<boolean>(false)
+  const [walletInputAmount, setWalletInputAmount] = useState<string>("")
+
   useEffect(() => {
     if (typeof window === "undefined") return
     const direct = new URLSearchParams(window.location.search).get("mode") === "direct"
@@ -329,7 +335,7 @@ export default function CheckoutClient() {
     } catch {}
   }, [session, savedInfoStorageKey])
 
-  // Auto-fetch registered phone number from authenticated customer's profile
+  // Auto-fetch registered phone number and CLASPO Wallet balance from authenticated customer's profile
   useEffect(() => {
     if (status !== "authenticated") return
     let active = true
@@ -347,6 +353,19 @@ export default function CheckoutClient() {
         })
       })
       .catch(() => {})
+
+    setWalletLoading(true)
+    fetch("/api/wallet", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return
+        const bal = Math.max(0, Math.round((Number(data.availableBalance) || 0) * 100) / 100)
+        setWalletBalance(bal)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setWalletLoading(false)
+      })
     return () => {
       active = false
     }
@@ -443,6 +462,16 @@ export default function CheckoutClient() {
       ? "Phone number is required (10 digits)."
       : undefined
 
+  const grossTotal = Math.round((subtotal + (shippingCharge ?? 0)) * 100) / 100
+  const maxApplicableWallet = Math.max(0, Math.min(walletBalance, grossTotal))
+  const parsedWalletInput = walletInputAmount.trim() === "" ? maxApplicableWallet : Number(walletInputAmount)
+  const walletApplied =
+    useWallet && walletBalance > 0
+      ? Math.max(0, Math.min(Number.isFinite(parsedWalletInput) ? parsedWalletInput : maxApplicableWallet, maxApplicableWallet))
+      : 0
+  const cleanWalletApplied = Math.round(walletApplied * 100) / 100
+  const payableTotal = Math.max(0, Math.round((grossTotal - cleanWalletApplied) * 100) / 100)
+
   const handleSubmit = useCallback(
     async (e: FormEvent) => {
       e.preventDefault()
@@ -496,18 +525,15 @@ export default function CheckoutClient() {
           .filter(Boolean)
           .join(", ")
 
-        const expectedTotal = subtotal + shippingCharge
-
-        const isLoaded = await loadRazorpayScript()
-        if (!isLoaded) {
-          throw new Error("Unable to load Razorpay payment gateway. Please check your internet connection.")
-        }
+        const expectedTotal = payableTotal
 
         const res = await fetch("/api/razorpay/create-order", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             checkoutSource: isDirectMode ? "direct" : "cart",
+            useWallet,
+            walletAmountRequested: cleanWalletApplied,
             customerName: `${details.firstName} ${details.lastName}`,
             email: details.email,
             deliveryPincode: details.postalCode,
@@ -531,9 +557,30 @@ export default function CheckoutClient() {
         const data = await res.json()
         if (res.status === 409 && data.code === "PRICE_CHANGED") {
           await syncActiveCheckout()
-          throw new Error(data.error || "Prices have changed. Please review your updated total.")
+          throw new Error(data.error || "Prices or wallet balance have changed. Please review your updated total.")
         }
-        if (!res.ok) throw new Error(data.error || "Failed to initialize Razorpay checkout")
+        if (!res.ok) throw new Error(data.error || "Failed to initialize checkout")
+
+        if (data.paidByWallet) {
+          if (data.invoiceToken) {
+            sessionStorage.setItem("invoice_token", data.invoiceToken)
+          }
+          if (isDirectMode) {
+            try {
+              sessionStorage.removeItem("claspo_direct_checkout")
+            } catch {}
+            window.location.href = `/order-confirmed?payment_id=${data.paymentId}&mode=direct`
+          } else {
+            clearCart()
+            window.location.href = `/order-confirmed?payment_id=${data.paymentId}`
+          }
+          return
+        }
+
+        const isLoaded = await loadRazorpayScript()
+        if (!isLoaded) {
+          throw new Error("Unable to load Razorpay payment gateway. Please check your internet connection.")
+        }
 
         const options: RazorpayOptions = {
           key: data.keyId,
@@ -608,7 +655,7 @@ export default function CheckoutClient() {
         isSubmitting.current = false
       }
     },
-    [items, form, clearCart, saveInfo, syncing, hasUnavailableItems, priceChangeConfirmed, subtotal, syncActiveCheckout, shippingCharge, shippingLoading, shippingError, isDirectMode, savedInfoStorageKey]
+    [items, form, clearCart, saveInfo, syncing, hasUnavailableItems, priceChangeConfirmed, payableTotal, useWallet, cleanWalletApplied, syncActiveCheckout, shippingCharge, shippingLoading, shippingError, isDirectMode, savedInfoStorageKey]
   )
 
   if (status === "loading" || !modeReady) {
@@ -834,6 +881,65 @@ export default function CheckoutClient() {
                 </span>
               </div>
 
+              {/* CLASPO Wallet Integration */}
+              <div style={{ marginTop: 12, padding: "12px 14px", borderRadius: 10, background: "#FFF8F3", border: "1px solid #FED7AA" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#17191C" }}>CLASPO Wallet</span>
+                  <span style={{ fontSize: 13, fontWeight: 800, color: "#D9570A" }}>
+                    {walletLoading ? "Loading…" : formatPrice(walletBalance)}
+                  </span>
+                </div>
+                {walletBalance > 0 && (
+                  <div style={{ marginTop: 8 }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: 13, color: "#374151" }}>
+                      <input
+                        type="checkbox"
+                        checked={useWallet}
+                        onChange={(e) => {
+                          setUseWallet(e.target.checked)
+                          if (e.target.checked && walletInputAmount === "") {
+                            setWalletInputAmount(String(maxApplicableWallet))
+                          }
+                        }}
+                        style={{ accentColor: "#F36B12", width: 15, height: 15 }}
+                      />
+                      <span>Apply wallet balance to this order</span>
+                    </label>
+                    {useWallet && (
+                      <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
+                        <label htmlFor="wallet-apply-amount" style={{ fontSize: 12, color: "#4B5563", whiteSpace: "nowrap" }}>
+                          Amount (₹):
+                        </label>
+                        <input
+                          id="wallet-apply-amount"
+                          type="number"
+                          min={0}
+                          max={maxApplicableWallet}
+                          step="0.01"
+                          value={walletInputAmount}
+                          onChange={(e) => setWalletInputAmount(e.target.value)}
+                          style={{
+                            width: "100%",
+                            padding: "6px 10px",
+                            borderRadius: 6,
+                            border: "1px solid #D1D5DB",
+                            fontSize: 13,
+                            background: "#FFFFFF",
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {cleanWalletApplied > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12, fontSize: 13.5, color: "#059669", fontWeight: 700 }}>
+                  <span>Wallet Applied</span>
+                  <span>-{formatPrice(cleanWalletApplied)}</span>
+                </div>
+              )}
+
               <div style={{ borderTop: "1px solid var(--bd)", marginTop: 16, paddingTop: 16, display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <div>
                   <span style={{ fontFamily: "var(--font-sora)", fontWeight: 700 }}>Total</span>
@@ -844,7 +950,7 @@ export default function CheckoutClient() {
                   )}
                 </div>
                 <span style={{ fontFamily: "var(--font-sora)", fontWeight: 800, fontSize: 20, color: "var(--acc)" }}>
-                  {formatPrice(subtotal + (shippingCharge ?? 0))}
+                  {formatPrice(payableTotal)}
                 </span>
               </div>
 
@@ -888,7 +994,9 @@ export default function CheckoutClient() {
                   ? "Shipping Unavailable"
                   : shippingCharge === null
                   ? "Enter 6-Digit Delivery PIN"
-                  : `Pay Now (${formatPrice(subtotal + shippingCharge)})`}
+                  : payableTotal === 0
+                  ? `Place Order (${formatPrice(0)} via Wallet)`
+                  : `Pay Now (${formatPrice(payableTotal)})`}
               </button>
 
               <p style={{ textAlign: "center", marginTop: 12, fontSize: 12, color: "var(--textM)" }}>

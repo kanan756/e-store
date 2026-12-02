@@ -579,3 +579,91 @@ export async function sendPasswordResetEmail({
     return false
   }
 }
+
+export async function sendReturnStatusEmail({
+  to,
+  customerName,
+  returnId,
+  orderId,
+  status,
+  amount,
+  remarks,
+  walletBalance,
+}: {
+  to: string
+  customerName: string
+  returnId: string
+  orderId: string
+  status: "Requested" | "Approved" | "Return Received" | "Wallet Credited" | "Rejected"
+  amount: number
+  remarks?: string
+  walletBalance?: number
+}) {
+  const fromName = process.env.EMAIL_FROM_NAME ?? "CLASPO"
+  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
+
+  const eName = escapeHtml(customerName)
+  const eReturnId = escapeHtml(returnId)
+  const eOrderId = escapeHtml(orderId)
+  const eStatus = escapeHtml(status)
+  const eRemarks = remarks ? escapeHtml(remarks) : ""
+  const eAmount = `₹${Number(amount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+  const statusHeadlines: Record<typeof status, string> = {
+    Requested: "Return Request Submitted",
+    Approved: "Return Request Approved",
+    "Return Received": "Returned Product Received",
+    "Wallet Credited": "Amount Credited to CLASPO Wallet",
+    Rejected: "Return Request Rejected",
+  }
+
+  const headline = statusHeadlines[status]
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>${escapeHtml(headline)}</title></head>
+<body style="margin:0;padding:0;background:#131310;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#131310;padding:40px 20px;">
+    <tr><td align="center">
+      <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#1c1c18;border-radius:16px;overflow:hidden;border:1px solid #2a2a24;">
+        <tr><td style="padding:32px 36px;border-bottom:1px solid #2a2a24;text-align:center;">
+          <h1 style="margin:0;color:#fcf9f2;font-size:22px;font-weight:800;">${escapeHtml(headline)}</h1>
+          <p style="margin:8px 0 0;color:#9ca3af;font-size:13px;">${escapeHtml(fromName)}</p>
+        </td></tr>
+        <tr><td style="padding:32px 36px;color:#e5e2db;font-size:15px;line-height:1.6;">
+          <p style="margin:0 0 16px;">Hi <strong style="color:#fcf9f2;">${eName}</strong>,</p>
+          <p style="margin:0 0 18px;">Your return request <strong style="color:#fcf9f2;">${eReturnId}</strong> for order <strong style="color:#fcf9f2;">${eOrderId}</strong> is now <strong style="color:#4ae183;">${eStatus}</strong>.</p>
+          <div style="background:#252520;border:1px solid #2a2a24;border-radius:10px;padding:16px;margin-bottom:20px;">
+            <div><strong>Return ID:</strong> ${eReturnId}</div>
+            <div><strong>Order ID:</strong> ${eOrderId}</div>
+            <div><strong>Amount:</strong> ${escapeHtml(eAmount)}</div>
+            ${walletBalance != null ? `<div><strong>Updated CLASPO Wallet Balance:</strong> ₹${Number(walletBalance).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ""}
+            ${eRemarks ? `<div style="margin-top:8px;"><strong>Remarks:</strong> ${eRemarks}</div>` : ""}
+          </div>
+          <a href="${escapeHtml(storeUrl)}/${status === "Wallet Credited" ? "wallet" : "track-order"}" style="display:inline-block;padding:12px 24px;background:#F36B12;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:700;">
+            ${status === "Wallet Credited" ? "View CLASPO Wallet" : "View Order Details"}
+          </a>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`
+
+  try {
+    if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
+      console.log(`[Email Mock] Return status (${status}) email queued for ${to}`)
+      return true
+    }
+    await transporter.sendMail({
+      from: `"${fromName}" <${process.env.GMAIL_USER}>`,
+      to,
+      subject: `${headline} — ${returnId}`,
+      html,
+    })
+    return true
+  } catch (err) {
+    console.error("Failed to send return status email:", err)
+    return false
+  }
+}

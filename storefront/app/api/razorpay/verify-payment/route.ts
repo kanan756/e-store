@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import crypto from "crypto"
+import Razorpay from "razorpay"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import {
   appendOrder,
   deductStockForOrder,
+  debitCustomerWallet,
   getOrderByPaymentId,
   getProducts,
+  getUserByEmail,
   appendOrderStatusHistory,
   logUserActivity,
   type StockOrderLineInput,
@@ -100,6 +103,35 @@ export async function POST(request: Request) {
 
     const orderId = `ORD-${Date.now()}`
 
+    // Verify any wallet deduction from Razorpay's server-side order notes (never trust client walletApplied)
+    let serverWalletApplied = 0
+    const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID
+    if (keyId) {
+      try {
+        const rzp = new Razorpay({ key_id: keyId, key_secret: keySecret })
+        const rzpOrder = await rzp.orders.fetch(razorpay_order_id)
+        const noteWallet = Number((rzpOrder?.notes as any)?.walletApplied || 0)
+        if (Number.isFinite(noteWallet) && noteWallet > 0) {
+          serverWalletApplied = Math.round(noteWallet * 100) / 100
+        }
+      } catch (rzpErr) {
+        console.error("Failed to fetch Razorpay order notes for wallet check:", rzpErr)
+      }
+    }
+
+    if (serverWalletApplied > 0) {
+      const dbUser = await getUserByEmail(authSession.user.email)
+      const walletCustomerId = dbUser?.userId || userId || authSession.user.email.toLowerCase()
+      await debitCustomerWallet({
+        customerId: walletCustomerId,
+        amount: serverWalletApplied,
+        referenceId: razorpay_payment_id,
+        orderId,
+        description: `Wallet applied on order ${orderId}`,
+        idempotencyKey: `WTX-ORD-${razorpay_payment_id}`,
+      })
+    }
+
     // Parse items for stock deduction
     const lineItems: StockOrderLineInput[] = orderItems.map((item: any) => ({
       productId: item.pid,
@@ -130,13 +162,23 @@ export async function POST(request: Request) {
           ? catalogProducts.find((p) => p.name.trim().toLowerCase() === line.name!.trim().toLowerCase())
           : undefined)
 
-      const pricing = matched ? getEffectivePricing(matched) : null
+      const matchedPack =
+        matched && Array.isArray(matched.packOptions) && matched.packOptions.length > 0 && (line.packId || line.packQuantity)
+          ? matched.packOptions.find((p) => p.id === line.packId) ??
+            matched.packOptions.find((p) => p.quantity === line.packQuantity)
+          : undefined
+      const pricing = matched
+        ? getEffectivePricing(matchedPack ?? matched)
+        : null
       return {
         productId: matched?.productId || matched?.id || line.productId || "",
         name: matched?.name || line.name || "Product",
         imageUrl: matched?.primaryImage || matched?.imageUrl || matched?.additionalImages?.[0]?.url || "",
         colorName: line.colorName || "",
         colorId: line.colorId || "",
+        packId: matchedPack?.id || line.packId || "",
+        packLabel: matchedPack?.label || "",
+        packQuantity: matchedPack?.quantity || line.packQuantity || 1,
         quantity: line.quantity,
         regularPrice: pricing ? pricing.regularPrice : undefined,
         discountPrice: pricing && pricing.hasDiscount ? pricing.sellingPrice : null,
@@ -156,6 +198,7 @@ export async function POST(request: Request) {
       product: productSummary || "Razorpay Order",
       subtotal: Number(subtotal) || 0,
       shippingCharge: Number(shippingCharge) || 0,
+      discount: serverWalletApplied,
       totalAmount: Number(totalAmount) || 0,
       amount: Number(totalAmount) || 0,
       paymentMethod: "Razorpay",

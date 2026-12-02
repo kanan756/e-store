@@ -21,6 +21,7 @@ import type { Product, ProductReviewItem } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
 import { getEffectivePricing } from "@/lib/pricing"
 import BackButton from "@/components/BackButton"
+import ReturnPolicy from "@/components/ReturnPolicy"
 
 export interface UnifiedMediaItem {
   type: "image" | "video"
@@ -37,7 +38,7 @@ interface ReviewEligibility {
   canReview: boolean
 }
 
-type DetailTab = "how-to-use" | "reviews" | "add-review"
+type DetailTab = "how-to-use" | "return-policy" | "reviews" | "add-review"
 type ReviewSortOption = "newest" | "highest" | "lowest"
 
 function formatReviewDate(iso?: string): string {
@@ -804,6 +805,8 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                 </div>
               </div>
 
+              <ReturnPolicy variant="compact" />
+
               {/* Amazon-style Pack / Quantity Selector */}
               {hasPackOptions && (
                 <div
@@ -1044,6 +1047,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
               {(
                 [
                   { id: "how-to-use", label: "How to Use" },
+                  { id: "return-policy", label: "Return Policy" },
                   { id: "reviews", label: "Product Reviews" },
                   { id: "add-review", label: "Add Review" },
                 ] as const
@@ -1151,7 +1155,10 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                 </div>
               )}
 
-              {/* TAB 2: PRODUCT REVIEWS */}
+              {/* TAB 2: RETURN POLICY */}
+              {activeTab === "return-policy" && <ReturnPolicy variant="full" />}
+
+              {/* TAB 3: PRODUCT REVIEWS */}
               {activeTab === "reviews" && (
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 20, marginBottom: 24 }}>

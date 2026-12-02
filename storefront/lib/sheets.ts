@@ -294,6 +294,38 @@ export const STORE_SHEETS = {
     "utmCampaign",
     "timestamp",
   ],
+  ReturnRequests: [
+    "ReturnID",
+    "OrderID",
+    "CustomerID",
+    "ProductID",
+    "PackID",
+    "ReturnQuantity",
+    "ReturnReason",
+    "ReturnDescription",
+    "SupportingImages",
+    "RequestedAmount",
+    "ApprovedAmount",
+    "ReturnStatus",
+    "ManagerRemarks",
+    "CreatedAt",
+    "UpdatedAt",
+  ],
+  CustomerWallet: [
+    "CustomerID",
+    "AvailableBalance",
+    "UpdatedAt",
+  ],
+  WalletTransactions: [
+    "TransactionID",
+    "CustomerID",
+    "TransactionType",
+    "Amount",
+    "ReferenceID",
+    "OrderID",
+    "Description",
+    "CreatedAt",
+  ],
 } as const
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -3600,6 +3632,657 @@ export async function updateOrderStatusByPaymentId(
     console.error("Failed to update order status by paymentId:", err)
     return false
   }
+}
+
+// ── Return Requests & CLASPO Wallet ───────────────────────────────────────────
+export type ReturnStatus =
+  | "Requested"
+  | "Approved"
+  | "Return Received"
+  | "Wallet Credited"
+  | "Rejected"
+
+export interface ReturnRequestRecord {
+  rowIndex?: number
+  returnId: string
+  orderId: string
+  customerId: string
+  productId: string
+  packId: string
+  returnQuantity: number
+  returnReason: string
+  returnDescription: string
+  supportingImages: string[]
+  requestedAmount: number
+  approvedAmount: number
+  returnStatus: ReturnStatus
+  managerRemarks: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CustomerWalletRecord {
+  rowIndex?: number
+  customerId: string
+  availableBalance: number
+  updatedAt: string
+}
+
+export interface WalletTransactionRecord {
+  rowIndex?: number
+  transactionId: string
+  customerId: string
+  transactionType: "Credit" | "Debit"
+  amount: number
+  referenceId: string
+  orderId: string
+  description: string
+  createdAt: string
+}
+
+let walletLockChain: Promise<void> = Promise.resolve()
+async function withWalletLock<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void
+  const prev = walletLockChain
+  walletLockChain = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+  }
+}
+
+let returnLockChain: Promise<void> = Promise.resolve()
+async function withReturnLock<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void
+  const prev = returnLockChain
+  returnLockChain = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+  }
+}
+
+function roundCurrency(n: number): number {
+  return Math.max(0, Math.round((Number(n) || 0) * 100) / 100)
+}
+
+export async function getWalletTransactions(customerId?: string): Promise<WalletTransactionRecord[]> {
+  if (!isSheetsConfigured()) return []
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "WalletTransactions!A2:H",
+    })
+
+    const rows = res.data.values ?? []
+    const normCid = customerId ? customerId.trim().toLowerCase() : null
+    const list = rows
+      .map((r, idx): WalletTransactionRecord | null => {
+        if (!r[0]) return null
+        return {
+          rowIndex: idx + 2,
+          transactionId: r[0] ?? "",
+          customerId: r[1] ?? "",
+          transactionType: r[2] === "Debit" ? "Debit" : "Credit",
+          amount: roundCurrency(Number(r[3]) || 0),
+          referenceId: r[4] ?? "",
+          orderId: r[5] ?? "",
+          description: r[6] ?? "",
+          createdAt: r[7] ?? "",
+        }
+      })
+      .filter((x): x is WalletTransactionRecord => Boolean(x))
+
+    const filtered = normCid
+      ? list.filter((tx) => tx.customerId.trim().toLowerCase() === normCid)
+      : list
+
+    return filtered.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+  } catch (err) {
+    console.error("Failed to read WalletTransactions:", err)
+    return []
+  }
+}
+
+async function getCustomerWalletRow(customerId: string): Promise<CustomerWalletRecord | null> {
+  if (!isSheetsConfigured()) return null
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "CustomerWallet!A2:C",
+  })
+
+  const rows = res.data.values ?? []
+  const norm = customerId.trim().toLowerCase()
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]
+    if ((r[0] ?? "").trim().toLowerCase() === norm) {
+      return {
+        rowIndex: i + 2,
+        customerId: r[0] ?? customerId,
+        availableBalance: roundCurrency(Number(r[1]) || 0),
+        updatedAt: r[2] ?? "",
+      }
+    }
+  }
+  return null
+}
+
+async function upsertCustomerWalletBalance(customerId: string, balance: number): Promise<void> {
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const now = new Date().toISOString()
+  const cleanBalance = roundCurrency(balance)
+
+  const existing = await getCustomerWalletRow(customerId)
+  if (existing?.rowIndex) {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `CustomerWallet!A${existing.rowIndex}:C${existing.rowIndex}`,
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[existing.customerId, cleanBalance, now]],
+      },
+    })
+  } else {
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: "CustomerWallet!A:C",
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[customerId, cleanBalance, now]],
+      },
+    })
+  }
+}
+
+function computeBalanceFromTransactions(txs: WalletTransactionRecord[]): {
+  availableBalance: number
+  totalCredits: number
+  totalDebits: number
+} {
+  let credits = 0
+  let debits = 0
+  for (const tx of txs) {
+    if (tx.transactionType === "Credit") credits += tx.amount
+    else if (tx.transactionType === "Debit") debits += tx.amount
+  }
+  const totalCredits = roundCurrency(credits)
+  const totalDebits = roundCurrency(debits)
+  const availableBalance = roundCurrency(Math.max(0, totalCredits - totalDebits))
+  return { availableBalance, totalCredits, totalDebits }
+}
+
+export async function getCustomerWalletSummary(customerId: string): Promise<{
+  customerId: string
+  availableBalance: number
+  totalCredits: number
+  totalDebits: number
+  transactions: WalletTransactionRecord[]
+}> {
+  const transactions = await getWalletTransactions(customerId)
+  const { availableBalance, totalCredits, totalDebits } = computeBalanceFromTransactions(transactions)
+  return {
+    customerId,
+    availableBalance,
+    totalCredits,
+    totalDebits,
+    transactions,
+  }
+}
+
+export async function creditCustomerWallet(params: {
+  customerId: string
+  amount: number
+  referenceId: string
+  orderId: string
+  description: string
+  idempotencyKey?: string
+}): Promise<{
+  alreadyProcessed: boolean
+  transaction: WalletTransactionRecord
+  availableBalance: number
+}> {
+  const creditAmount = roundCurrency(params.amount)
+  if (creditAmount <= 0) {
+    throw new Error("Credit amount must be greater than zero.")
+  }
+
+  return withWalletLock(async () => {
+    await ensureAllSheetsInitialized()
+    const existingTxs = await getWalletTransactions(params.customerId)
+    const duplicate = existingTxs.find(
+      (tx) =>
+        tx.transactionType === "Credit" &&
+        ((params.referenceId && tx.referenceId === params.referenceId) ||
+          (params.idempotencyKey && tx.transactionId === params.idempotencyKey))
+    )
+    if (duplicate) {
+      const { availableBalance } = computeBalanceFromTransactions(existingTxs)
+      return { alreadyProcessed: true, transaction: duplicate, availableBalance }
+    }
+
+    const now = new Date().toISOString()
+    const transaction: WalletTransactionRecord = {
+      transactionId:
+        params.idempotencyKey || `WTX-CR-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      customerId: params.customerId,
+      transactionType: "Credit",
+      amount: creditAmount,
+      referenceId: params.referenceId,
+      orderId: params.orderId,
+      description: params.description,
+      createdAt: now,
+    }
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: "WalletTransactions!A:H",
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[
+          transaction.transactionId,
+          transaction.customerId,
+          transaction.transactionType,
+          transaction.amount,
+          transaction.referenceId,
+          transaction.orderId,
+          transaction.description,
+          transaction.createdAt,
+        ]],
+      },
+    })
+
+    const nextTxs = [transaction, ...existingTxs]
+    const { availableBalance } = computeBalanceFromTransactions(nextTxs)
+    await upsertCustomerWalletBalance(params.customerId, availableBalance)
+
+    return { alreadyProcessed: false, transaction, availableBalance }
+  })
+}
+
+export async function debitCustomerWallet(params: {
+  customerId: string
+  amount: number
+  referenceId: string
+  orderId: string
+  description: string
+  idempotencyKey?: string
+}): Promise<{
+  alreadyProcessed: boolean
+  transaction: WalletTransactionRecord
+  availableBalance: number
+}> {
+  const debitAmount = roundCurrency(params.amount)
+  if (debitAmount <= 0) {
+    throw new Error("Debit amount must be greater than zero.")
+  }
+
+  return withWalletLock(async () => {
+    await ensureAllSheetsInitialized()
+    const existingTxs = await getWalletTransactions(params.customerId)
+    const duplicate = existingTxs.find(
+      (tx) =>
+        tx.transactionType === "Debit" &&
+        ((params.referenceId && tx.referenceId === params.referenceId) ||
+          (params.idempotencyKey && tx.transactionId === params.idempotencyKey))
+    )
+    if (duplicate) {
+      const { availableBalance } = computeBalanceFromTransactions(existingTxs)
+      return { alreadyProcessed: true, transaction: duplicate, availableBalance }
+    }
+
+    const { availableBalance: currentBalance } = computeBalanceFromTransactions(existingTxs)
+    if (debitAmount > currentBalance + 0.001) {
+      throw new Error(`Insufficient CLASPO Wallet balance. Available: ₹${currentBalance.toFixed(2)}`)
+    }
+
+    const now = new Date().toISOString()
+    const transaction: WalletTransactionRecord = {
+      transactionId:
+        params.idempotencyKey || `WTX-DB-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      customerId: params.customerId,
+      transactionType: "Debit",
+      amount: debitAmount,
+      referenceId: params.referenceId,
+      orderId: params.orderId,
+      description: params.description,
+      createdAt: now,
+    }
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: "WalletTransactions!A:H",
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[
+          transaction.transactionId,
+          transaction.customerId,
+          transaction.transactionType,
+          transaction.amount,
+          transaction.referenceId,
+          transaction.orderId,
+          transaction.description,
+          transaction.createdAt,
+        ]],
+      },
+    })
+
+    const nextTxs = [transaction, ...existingTxs]
+    const { availableBalance } = computeBalanceFromTransactions(nextTxs)
+    await upsertCustomerWalletBalance(params.customerId, availableBalance)
+
+    return { alreadyProcessed: false, transaction, availableBalance }
+  })
+}
+
+export async function getReturnRequests(filters?: {
+  customerId?: string
+  orderId?: string
+}): Promise<ReturnRequestRecord[]> {
+  if (!isSheetsConfigured()) return []
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "ReturnRequests!A2:O",
+    })
+
+    const rows = res.data.values ?? []
+    const parsed = rows
+      .map((r, idx): ReturnRequestRecord | null => {
+        if (!r[0]) return null
+        let imgs: string[] = []
+        try {
+          if (r[8]) {
+            const j = JSON.parse(r[8])
+            if (Array.isArray(j)) imgs = j.map(String).filter(Boolean)
+          }
+        } catch {}
+        return {
+          rowIndex: idx + 2,
+          returnId: r[0] ?? "",
+          orderId: r[1] ?? "",
+          customerId: r[2] ?? "",
+          productId: r[3] ?? "",
+          packId: r[4] ?? "",
+          returnQuantity: Math.max(1, Math.floor(Number(r[5]) || 1)),
+          returnReason: r[6] ?? "",
+          returnDescription: r[7] ?? "",
+          supportingImages: imgs,
+          requestedAmount: roundCurrency(Number(r[9]) || 0),
+          approvedAmount: roundCurrency(Number(r[10]) || 0),
+          returnStatus: (r[11] as ReturnStatus) || "Requested",
+          managerRemarks: r[12] ?? "",
+          createdAt: r[13] ?? "",
+          updatedAt: r[14] ?? "",
+        }
+      })
+      .filter((x): x is ReturnRequestRecord => Boolean(x))
+
+    return parsed
+      .filter((item) => {
+        if (filters?.customerId && item.customerId.trim().toLowerCase() !== filters.customerId.trim().toLowerCase()) {
+          return false
+        }
+        if (filters?.orderId && item.orderId.trim() !== filters.orderId.trim()) {
+          return false
+        }
+        return true
+      })
+      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+  } catch (err) {
+    console.error("Failed to read ReturnRequests:", err)
+    return []
+  }
+}
+
+export async function getReturnRequestById(returnId: string): Promise<ReturnRequestRecord | null> {
+  const all = await getReturnRequests()
+  return all.find((r) => r.returnId === returnId) ?? null
+}
+
+export async function createReturnRequest(params: {
+  orderId: string
+  customerId: string
+  productId: string
+  packId: string
+  returnQuantity: number
+  returnReason: string
+  returnDescription: string
+  supportingImages: string[]
+  requestedAmount: number
+}): Promise<ReturnRequestRecord> {
+  return withReturnLock(async () => {
+    await ensureAllSheetsInitialized()
+    const existing = await getReturnRequests({ orderId: params.orderId })
+
+    const hasExistingOrderReturn = existing.some((r) => r.returnStatus !== "Rejected")
+    if (hasExistingOrderReturn) {
+      throw new Error("A return request already exists for this order.")
+    }
+
+    const now = new Date().toISOString()
+    const record: ReturnRequestRecord = {
+      returnId: `RET-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      orderId: params.orderId,
+      customerId: params.customerId,
+      productId: params.productId,
+      packId: params.packId,
+      returnQuantity: params.returnQuantity,
+      returnReason: params.returnReason,
+      returnDescription: params.returnDescription,
+      supportingImages: params.supportingImages,
+      requestedAmount: roundCurrency(params.requestedAmount),
+      approvedAmount: 0,
+      returnStatus: "Requested",
+      managerRemarks: "",
+      createdAt: now,
+      updatedAt: now,
+    }
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: "ReturnRequests!A:O",
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[
+          record.returnId,
+          record.orderId,
+          record.customerId,
+          record.productId,
+          record.packId,
+          record.returnQuantity,
+          record.returnReason,
+          record.returnDescription,
+          JSON.stringify(record.supportingImages),
+          record.requestedAmount,
+          record.approvedAmount,
+          record.returnStatus,
+          record.managerRemarks,
+          record.createdAt,
+          record.updatedAt,
+        ]],
+      },
+    })
+
+    return record
+  })
+}
+
+const VALID_RETURN_TRANSITIONS: Record<ReturnStatus, ReturnStatus[]> = {
+  Requested: ["Approved", "Rejected"],
+  Approved: ["Return Received", "Rejected"],
+  "Return Received": ["Wallet Credited", "Rejected"],
+  "Wallet Credited": [],
+  Rejected: [],
+}
+
+export async function updateReturnRequestStatus(params: {
+  returnId: string
+  nextStatus: ReturnStatus
+  managerRemarks?: string
+  approvedAmount?: number
+}): Promise<{
+  record: ReturnRequestRecord
+  walletCredited?: { transactionId: string; availableBalance: number; alreadyProcessed: boolean }
+}> {
+  return withReturnLock(async () => {
+    await ensureAllSheetsInitialized()
+    const current = await getReturnRequestById(params.returnId)
+    if (!current || !current.rowIndex) {
+      throw new Error("Return request not found.")
+    }
+
+    const allowed = VALID_RETURN_TRANSITIONS[current.returnStatus] ?? []
+    if (!allowed.includes(params.nextStatus)) {
+      throw new Error(
+        `Invalid return status transition from "${current.returnStatus}" to "${params.nextStatus}".`
+      )
+    }
+
+    if (params.nextStatus === "Rejected" && !(params.managerRemarks || "").trim()) {
+      throw new Error("A rejection reason is required.")
+    }
+
+    const resolvedApprovedAmount =
+      params.nextStatus === "Wallet Credited"
+        ? roundCurrency(
+            params.approvedAmount != null && params.approvedAmount > 0
+              ? Math.min(params.approvedAmount, current.requestedAmount)
+              : current.approvedAmount > 0
+              ? current.approvedAmount
+              : current.requestedAmount
+          )
+        : params.nextStatus === "Approved" && params.approvedAmount != null && params.approvedAmount > 0
+        ? roundCurrency(Math.min(params.approvedAmount, current.requestedAmount))
+        : current.approvedAmount
+
+    let walletCredited: { transactionId: string; availableBalance: number; alreadyProcessed: boolean } | undefined
+    if (params.nextStatus === "Wallet Credited") {
+      if (resolvedApprovedAmount <= 0) {
+        throw new Error("Approved return amount must be greater than zero before crediting wallet.")
+      }
+      const creditRes = await creditCustomerWallet({
+        customerId: current.customerId,
+        amount: resolvedApprovedAmount,
+        referenceId: current.returnId,
+        orderId: current.orderId,
+        description: `Return credit for ${current.returnId} (Order ${current.orderId})`,
+        idempotencyKey: `WTX-RET-${current.returnId}`,
+      })
+      walletCredited = {
+        transactionId: creditRes.transaction.transactionId,
+        availableBalance: creditRes.availableBalance,
+        alreadyProcessed: creditRes.alreadyProcessed,
+      }
+    }
+
+    const now = new Date().toISOString()
+    const nextRemarks =
+      params.managerRemarks !== undefined ? params.managerRemarks.trim() : current.managerRemarks
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `ReturnRequests!K${current.rowIndex}:O${current.rowIndex}`,
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[
+          resolvedApprovedAmount,
+          params.nextStatus,
+          nextRemarks,
+          current.createdAt,
+          now,
+        ]],
+      },
+    })
+
+    // Mark original order as "Order Returned" only once the return & wallet credit are completed
+    if (params.nextStatus === "Wallet Credited") {
+      try {
+        invalidateOrdersCache()
+        const allOrders = await getAllOrders()
+        const targetOrder = allOrders.find((o) => o.orderId === current.orderId)
+        if (targetOrder?.rowIndex) {
+          const prevStatus = targetOrder.orderStatus || targetOrder.status || "Collected by Customer"
+          await sheets.spreadsheets.values.update({
+            spreadsheetId,
+            range: `Orders!O${targetOrder.rowIndex}`,
+            valueInputOption: "RAW",
+            requestBody: { values: [["Order Returned"]] },
+          })
+          await sheets.spreadsheets.values.update({
+            spreadsheetId,
+            range: `Orders!R${targetOrder.rowIndex}`,
+            valueInputOption: "RAW",
+            requestBody: { values: [[now]] },
+          })
+          invalidateOrdersCache()
+          await appendOrderStatusHistory({
+            historyId: `HST-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            orderId: targetOrder.orderId,
+            previousStatus: prevStatus,
+            newStatus: "Order Returned",
+            changedAt: now,
+            changedBy: "Product Management Portal",
+            remarks: `Full order return completed (${current.returnId}); ₹${resolvedApprovedAmount} credited to CLASPO Wallet.`,
+          }).catch(() => {})
+        }
+      } catch (orderUpdateErr) {
+        console.error("Failed to update order status to Order Returned:", orderUpdateErr)
+      }
+    }
+
+    return {
+      record: {
+        ...current,
+        approvedAmount: resolvedApprovedAmount,
+        returnStatus: params.nextStatus,
+        managerRemarks: nextRemarks,
+        updatedAt: now,
+      },
+      walletCredited,
+    }
+  })
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────

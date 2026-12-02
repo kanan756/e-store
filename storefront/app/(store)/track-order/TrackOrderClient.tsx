@@ -2,8 +2,9 @@
 
 import { useSession, signIn } from "next-auth/react"
 import { customerSignOut } from "@/lib/logout"
-import { useEffect, useState } from "react"
-import type { Order, OrderStatusHistoryItem } from "@/lib/sheets"
+import { useEffect, useState, useCallback } from "react"
+import Link from "next/link"
+import type { Order, OrderStatusHistoryItem, ReturnRequestRecord } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
 import ClaspoLoader from "@/components/ClaspoLoader"
 
@@ -42,7 +43,18 @@ function formatCustomerDateTime(iso?: string): string {
   })
 }
 
-function parseCustomerOrderProducts(itemsField: string): { name: string; quantity: number; color?: string }[] {
+interface ParsedOrderProduct {
+  productId: string
+  name: string
+  imageUrl?: string
+  packId?: string
+  packLabel?: string
+  quantity: number
+  color?: string
+  effectivePrice?: number
+}
+
+function parseCustomerOrderProducts(itemsField: string): ParsedOrderProduct[] {
   if (!itemsField) return []
   const trimmed = itemsField.trim()
   if (trimmed.startsWith("[")) {
@@ -50,9 +62,14 @@ function parseCustomerOrderProducts(itemsField: string): { name: string; quantit
       const parsed = JSON.parse(trimmed)
       if (Array.isArray(parsed)) {
         return parsed.map((x) => ({
+          productId: String(x.productId || x.id || ""),
           name: String(x.name || "Product"),
+          imageUrl: x.imageUrl ? String(x.imageUrl) : undefined,
+          packId: x.packId ? String(x.packId) : "",
+          packLabel: x.packLabel ? String(x.packLabel) : undefined,
           quantity: Math.max(1, Math.floor(Number(x.quantity ?? x.qty) || 1)),
           color: x.colorName || x.cname,
+          effectivePrice: Number.isFinite(Number(x.effectivePrice)) ? Number(x.effectivePrice) : undefined,
         }))
       }
     } catch {
@@ -70,11 +87,33 @@ function parseCustomerOrderProducts(itemsField: string): { name: string; quantit
       const quantity = qtyMatch ? Math.max(1, parseInt(qtyMatch[2], 10)) : 1
       const colorMatch = base.match(/^(.*?)\s*\(([^)]+)\)$/)
       return {
+        productId: "",
         name: colorMatch ? colorMatch[1].trim() : base,
         color: colorMatch ? colorMatch[2].trim() : undefined,
         quantity,
       }
     })
+}
+
+const RETURN_WINDOW_DAYS = 7
+const RETURN_REASONS = [
+  "Damaged product",
+  "Defective product",
+  "Wrong product received",
+  "Missing items",
+  "Product not as described",
+  "Other",
+] as const
+
+function isOrderReturnWindowActive(order: Order): boolean {
+  const status = (order.orderStatus || order.status || "").trim()
+  if (status !== "Collected by Customer" && status !== "Delivered") return false
+  const anchor = order.collectedAt || order.updatedAt || order.createdAt
+  if (!anchor) return true
+  const d = new Date(anchor)
+  if (Number.isNaN(d.getTime())) return true
+  const elapsedDays = (Date.now() - d.getTime()) / (1000 * 60 * 60 * 24)
+  return elapsedDays <= RETURN_WINDOW_DAYS
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -113,6 +152,11 @@ function StatusBadge({ status }: { status: string }) {
       color = "#065F46"
       bg = "#ECFDF5"
       border = "#34D399"
+      break
+    case "Order Returned":
+      color = "#0F766E"
+      bg = "#F0FDFA"
+      border = "#5EEAD4"
       break
     case "Rejected":
       color = "#B91C1C"
@@ -402,11 +446,26 @@ function OrderTrackingTimeline({ order }: { order: EnrichedCustomerOrder }) {
   )
 }
 
-function OrderCard({ order }: { order: EnrichedCustomerOrder }) {
+function OrderCard({
+  order,
+  orderReturns,
+  onOpenReturn,
+}: {
+  order: EnrichedCustomerOrder
+  orderReturns: ReturnRequestRecord[]
+  onOpenReturn: (order: EnrichedCustomerOrder, items: ParsedOrderProduct[]) => void
+}) {
   const [open, setOpen] = useState(false)
   const currentStatus = order.orderStatus || order.status || "Pending"
   const products = parseCustomerOrderProducts(order.items || order.product)
   const totalAmount = order.totalAmount || order.amount || 0
+
+  const hasCompletedReturn = orderReturns.some((r) => r.returnStatus === "Wallet Credited")
+  const displayStatus =
+    currentStatus === "Order Returned" || hasCompletedReturn ? "Order Returned" : currentStatus
+  const hasActiveOrCompletedReturn = orderReturns.some((r) => r.returnStatus !== "Rejected")
+  const canReturnOrder =
+    isOrderReturnWindowActive(order) && !hasActiveOrCompletedReturn && products.length > 0
 
   return (
     <div
@@ -445,7 +504,7 @@ function OrderCard({ order }: { order: EnrichedCustomerOrder }) {
               ? products.map((p) => `${p.name} × ${p.quantity}`).join(", ")
               : order.product}
           </div>
-          <StatusBadge status={currentStatus} />
+          <StatusBadge status={displayStatus} />
         </div>
 
         <div style={{ textAlign: "right", flexShrink: 0 }}>
@@ -506,6 +565,73 @@ function OrderCard({ order }: { order: EnrichedCustomerOrder }) {
               </div>
             </div>
           )}
+
+          {/* Return Requests Status for this Order */}
+          {orderReturns.length > 0 && (
+            <div style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid #F3F4F6" }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: "#6B7280", textTransform: "uppercase", marginBottom: 8 }}>
+                Return Requests
+              </div>
+              <div style={{ display: "grid", gap: 8 }}>
+                {orderReturns.map((ret) => (
+                  <div
+                    key={ret.returnId}
+                    style={{
+                      padding: "10px 14px",
+                      borderRadius: 10,
+                      background: ret.returnStatus === "Wallet Credited" ? "#ECFDF5" : ret.returnStatus === "Rejected" ? "#FEF2F2" : "#F8FAFC",
+                      border: `1px solid ${ret.returnStatus === "Wallet Credited" ? "#A7F3D0" : ret.returnStatus === "Rejected" ? "#FECACA" : "#E5E7EB"}`,
+                      fontSize: 13,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span style={{ fontWeight: 700, color: "#111827" }}>
+                        {ret.returnId} • Qty: {ret.returnQuantity} ({ret.returnReason})
+                      </span>
+                      <span style={{ fontWeight: 800, color: ret.returnStatus === "Wallet Credited" ? "#059669" : ret.returnStatus === "Rejected" ? "#DC2626" : "#D97706" }}>
+                        {ret.returnStatus}
+                      </span>
+                    </div>
+                    {ret.returnStatus === "Wallet Credited" && (
+                      <div style={{ marginTop: 6, color: "#065F46", fontWeight: 600 }}>
+                        {formatPrice(ret.approvedAmount || ret.requestedAmount)} credited to your CLASPO Wallet.{" "}
+                        <Link href="/wallet" style={{ color: "#047857", textDecoration: "underline" }}>
+                          View Wallet
+                        </Link>
+                      </div>
+                    )}
+                    {ret.managerRemarks && (
+                      <div style={{ marginTop: 4, color: "#4B5563" }}>
+                        Remarks: {ret.managerRemarks}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Return Order Button (only when delivered & collected, within 7 days, and no active/completed return) */}
+          {canReturnOrder && (
+            <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid #F3F4F6", display: "flex", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                onClick={() => onOpenReturn(order, products)}
+                style={{
+                  padding: "9px 18px",
+                  borderRadius: 8,
+                  border: "1.5px solid #F36B12",
+                  background: "#FFF7ED",
+                  color: "#D9570A",
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Return Order
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -515,24 +641,110 @@ function OrderCard({ order }: { order: EnrichedCustomerOrder }) {
 export default function TrackOrderClient() {
   const { data: session, status } = useSession()
   const [orders, setOrders] = useState<EnrichedCustomerOrder[]>([])
+  const [returns, setReturns] = useState<ReturnRequestRecord[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
-  useEffect(() => {
+  // Return modal state
+  const [returnModalOrder, setReturnModalOrder] = useState<EnrichedCustomerOrder | null>(null)
+  const [returnModalItems, setReturnModalItems] = useState<ParsedOrderProduct[]>([])
+  const [returnReason, setReturnReason] = useState<string>(RETURN_REASONS[0])
+  const [returnDescription, setReturnDescription] = useState("")
+  const [supportingImages, setSupportingImages] = useState<string[]>([])
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const [reviewStep, setReviewStep] = useState(false)
+  const [submittingReturn, setSubmittingReturn] = useState(false)
+  const [returnError, setReturnError] = useState("")
+  const [returnSuccess, setReturnSuccess] = useState("")
+
+  const loadOrdersAndReturns = useCallback(async () => {
     if (!session?.user?.email) return
     setLoading(true)
     setError("")
-    fetch(`/api/orders?email=${encodeURIComponent(session.user.email)}`)
-      .then((r) => r.json())
-      .then((data) => {
-        setOrders(data.orders ?? [])
-        setLoading(false)
-      })
-      .catch(() => {
-        setError("Failed to load your orders. Please try again.")
-        setLoading(false)
-      })
+    try {
+      const [ordersRes, returnsRes] = await Promise.all([
+        fetch(`/api/orders?email=${encodeURIComponent(session.user.email)}`, { cache: "no-store" }),
+        fetch("/api/returns", { cache: "no-store" }),
+      ])
+      const ordersData = await ordersRes.json()
+      const returnsData = returnsRes.ok ? await returnsRes.json() : { returns: [] }
+      setOrders(ordersData.orders ?? [])
+      setReturns(returnsData.returns ?? [])
+    } catch {
+      setError("Failed to load your orders. Please try again.")
+    } finally {
+      setLoading(false)
+    }
   }, [session])
+
+  useEffect(() => {
+    void loadOrdersAndReturns()
+  }, [loadOrdersAndReturns])
+
+  const openReturnModal = (order: EnrichedCustomerOrder, items: ParsedOrderProduct[]) => {
+    setReturnModalOrder(order)
+    setReturnModalItems(items)
+    setReturnReason(RETURN_REASONS[0])
+    setReturnDescription("")
+    setSupportingImages([])
+    setReviewStep(false)
+    setReturnError("")
+  }
+
+  const handleUploadSupportingImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (supportingImages.length >= 5) {
+      setReturnError("Maximum 5 supporting images allowed.")
+      return
+    }
+    setUploadingImage(true)
+    setReturnError("")
+    try {
+      const fd = new FormData()
+      fd.append("file", file)
+      const res = await fetch("/api/returns/upload", { method: "POST", body: fd })
+      const data = await res.json()
+      if (!res.ok || !data.url) throw new Error(data.error || "Upload failed")
+      setSupportingImages((prev) => [...prev, data.url])
+    } catch (err: any) {
+      setReturnError(err?.message || "Failed to upload image.")
+    } finally {
+      setUploadingImage(false)
+      e.target.value = ""
+    }
+  }
+
+  const handleSubmitReturn = async () => {
+    if (!returnModalOrder) return
+    setSubmittingReturn(true)
+    setReturnError("")
+    try {
+      const res = await fetch("/api/returns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: returnModalOrder.orderId,
+          returnReason,
+          returnDescription,
+          supportingImages,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to submit return request.")
+      }
+      setReturnSuccess(
+        `Return request ${data.returnRequest.returnId} submitted for full Order ${returnModalOrder.orderId}. Our team will review it shortly.`
+      )
+      setReturnModalOrder(null)
+      await loadOrdersAndReturns()
+    } catch (err: any) {
+      setReturnError(err?.message || "Failed to submit return request.")
+    } finally {
+      setSubmittingReturn(false)
+    }
+  }
 
   return (
     <div
@@ -738,17 +950,255 @@ export default function TrackOrderClient() {
 
             {!loading && orders.length > 0 && (
               <div style={{ display: "grid", gap: 18 }}>
-                <div style={{ fontSize: 13, color: "#6B7280", fontWeight: 600 }}>
-                  Showing {orders.length} order{orders.length !== 1 ? "s" : ""}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+                  <div style={{ fontSize: 13, color: "#6B7280", fontWeight: 600 }}>
+                    Showing {orders.length} order{orders.length !== 1 ? "s" : ""}
+                  </div>
+                  <Link href="/wallet" style={{ fontSize: 13, fontWeight: 700, color: "#F36B12", textDecoration: "none" }}>
+                    CLASPO Wallet &amp; Credits →
+                  </Link>
                 </div>
+                {returnSuccess && (
+                  <div style={{ padding: "14px 18px", background: "#ECFDF5", border: "1px solid #A7F3D0", borderRadius: 12, color: "#065F46", fontSize: 14, fontWeight: 600 }}>
+                    {returnSuccess}
+                  </div>
+                )}
                 {[...orders].reverse().map((order) => (
-                  <OrderCard key={order.orderId} order={order} />
+                  <OrderCard
+                    key={order.orderId}
+                    order={order}
+                    orderReturns={returns.filter((r) => r.orderId === order.orderId)}
+                    onOpenReturn={openReturnModal}
+                  />
                 ))}
               </div>
             )}
           </div>
         )}
       </div>
+
+      {/* Return Request Modal */}
+      {returnModalOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Return Order Request"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(17, 24, 39, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            style={{
+              background: "#FFFFFF",
+              borderRadius: 16,
+              maxWidth: 540,
+              width: "100%",
+              maxHeight: "90vh",
+              overflowY: "auto",
+              padding: 24,
+              boxShadow: "0 20px 50px rgba(0,0,0,0.2)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+              <h2 style={{ fontSize: 19, fontWeight: 800, color: "#111827", margin: 0 }}>
+                {reviewStep ? "Review Return Details" : "Request a Return"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setReturnModalOrder(null)}
+                style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "#6B7280" }}
+                aria-label="Close return modal"
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ fontSize: 13, color: "#6B7280", marginBottom: 16 }}>
+              Order ID: <strong style={{ color: "#111827" }}>{returnModalOrder.orderId}</strong>
+            </div>
+
+            {returnError && (
+              <div style={{ padding: "10px 14px", background: "#FEF2F2", border: "1px solid #FCA5A5", borderRadius: 8, color: "#DC2626", fontSize: 13, marginBottom: 14 }}>
+                {returnError}
+              </div>
+            )}
+
+            {(() => {
+              const eligibleReturnAmount =
+                Number(returnModalOrder.subtotal) > 0
+                  ? Number(returnModalOrder.subtotal)
+                  : Number(returnModalOrder.totalAmount || returnModalOrder.amount || 0)
+
+              const orderItemsPreview = (
+                <div style={{ display: "grid", gap: 8, padding: 12, background: "#F9FAFB", borderRadius: 10, border: "1px solid #E5E7EB" }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, color: "#6B7280", textTransform: "uppercase" }}>
+                    Full Order Items ({returnModalItems.length})
+                  </div>
+                  {returnModalItems.map((it, idx) => (
+                    <div key={idx} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        {it.imageUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={it.imageUrl} alt="" style={{ width: 42, height: 42, objectFit: "cover", borderRadius: 6 }} />
+                        )}
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: 13.5, color: "#111827" }}>{it.name}</div>
+                          <div style={{ fontSize: 12, color: "#6B7280" }}>
+                            {it.packLabel ? `Pack: ${it.packLabel}` : "Standard"}
+                            {it.color ? ` • Colour: ${it.color}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      <span style={{ fontWeight: 700, fontSize: 13, color: "#374151" }}>Qty: {it.quantity}</span>
+                    </div>
+                  ))}
+                  <div style={{ borderTop: "1px solid #E5E7EB", paddingTop: 8, display: "flex", justifyContent: "space-between", fontSize: 13.5, fontWeight: 800, color: "#111827" }}>
+                    <span>Eligible Full-Order Return Amount</span>
+                    <span style={{ color: "#F36B12" }}>{formatPrice(eligibleReturnAmount)}</span>
+                  </div>
+                </div>
+              )
+
+              if (reviewStep) {
+                return (
+                  <div style={{ display: "grid", gap: 12, fontSize: 14 }}>
+                    {orderItemsPreview}
+                    <div><strong>Reason:</strong> {returnReason}</div>
+                    <div><strong>Description:</strong> {returnDescription}</div>
+                    {supportingImages.length > 0 && (
+                      <div>
+                        <strong>Supporting Images ({supportingImages.length}):</strong>
+                        <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                          {supportingImages.map((url, idx) => (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img key={idx} src={url} alt="" style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 6, border: "1px solid #E5E7EB" }} />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 12 }}>
+                      <button
+                        type="button"
+                        onClick={() => setReviewStep(false)}
+                        style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #D1D5DB", background: "#FFFFFF", cursor: "pointer", fontWeight: 600 }}
+                      >
+                        Back &amp; Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submittingReturn}
+                        onClick={handleSubmitReturn}
+                        style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#F36B12", color: "#FFFFFF", cursor: "pointer", fontWeight: 700 }}
+                      >
+                        {submittingReturn ? "Submitting…" : "Confirm & Submit Full Return"}
+                      </button>
+                    </div>
+                  </div>
+                )
+              }
+
+              return (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <div style={{ padding: "8px 12px", borderRadius: 8, background: "#FFF7ED", border: "1px solid #FED7AA", fontSize: 12.5, color: "#9A3412", fontWeight: 600 }}>
+                    Full-order return: All items and quantities in this order will be included. Approved returns are credited to your CLASPO Wallet.
+                  </div>
+
+                  {orderItemsPreview}
+
+                  <div>
+                    <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "#374151", marginBottom: 6 }}>
+                      Reason for Return
+                    </label>
+                    <select
+                      value={returnReason}
+                      onChange={(e) => setReturnReason(e.target.value)}
+                      style={{ width: "100%", padding: "9px 12px", borderRadius: 8, border: "1px solid #D1D5DB", fontSize: 13.5 }}
+                    >
+                      {RETURN_REASONS.map((r) => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "#374151", marginBottom: 6 }}>
+                      Detailed Description
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={returnDescription}
+                      onChange={(e) => setReturnDescription(e.target.value)}
+                      placeholder="Describe the issue with the product…"
+                      style={{ width: "100%", padding: "9px 12px", borderRadius: 8, border: "1px solid #D1D5DB", fontSize: 13.5, resize: "vertical" }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "#374151", marginBottom: 6 }}>
+                      Supporting Images (optional, up to 5)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={uploadingImage || supportingImages.length >= 5}
+                      onChange={handleUploadSupportingImage}
+                    />
+                    {uploadingImage && <span style={{ fontSize: 12, color: "#6B7280", marginLeft: 8 }}>Uploading…</span>}
+                    {supportingImages.length > 0 && (
+                      <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                        {supportingImages.map((url, idx) => (
+                          <div key={idx} style={{ position: "relative" }}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={url} alt="" style={{ width: 56, height: 56, objectFit: "cover", borderRadius: 6, border: "1px solid #E5E7EB" }} />
+                            <button
+                              type="button"
+                              onClick={() => setSupportingImages((prev) => prev.filter((_, i) => i !== idx))}
+                              style={{ position: "absolute", top: -6, right: -6, width: 18, height: 18, borderRadius: "50%", border: "none", background: "#DC2626", color: "#FFFFFF", fontSize: 11, cursor: "pointer" }}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => setReturnModalOrder(null)}
+                      style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #D1D5DB", background: "#FFFFFF", cursor: "pointer", fontWeight: 600 }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (returnDescription.trim().length < 5) {
+                          setReturnError("Please enter a description of at least 5 characters.")
+                          return
+                        }
+                        setReturnError("")
+                        setReviewStep(true)
+                      }}
+                      style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#F36B12", color: "#FFFFFF", cursor: "pointer", fontWeight: 700 }}
+                    >
+                      Review Request
+                    </button>
+                  </div>
+                </div>
+              )
+            })()}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

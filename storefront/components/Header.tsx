@@ -459,6 +459,26 @@ export default function Header() {
                     Track Order
                   </Link>
 
+                  <Link
+                    href="/wallet"
+                    onClick={() => setUserMenuOpen(false)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      padding: "10px 16px",
+                      fontSize: 13.5,
+                      color: "#17191C",
+                      textDecoration: "none",
+                      transition: "background 0.15s",
+                    }}
+                    onMouseEnter={e => (e.currentTarget.style.background = "#FFF0E5")}
+                    onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+                    CLASPO Wallet
+                  </Link>
+
                   <div style={{ height: 1, background: "#F0F0F0", margin: "6px 0" }} />
 
                   <button

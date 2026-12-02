@@ -10,6 +10,16 @@ import {
   isValidPincode,
 } from "@/lib/delhivery"
 import { isEligibleForFreeShipping } from "@/lib/shipping"
+import {
+  appendOrder,
+  appendOrderStatusHistory,
+  deductStockForOrder,
+  debitCustomerWallet,
+  getCustomerWalletSummary,
+  getProducts,
+  logUserActivity,
+} from "@/lib/sheets"
+import { generateInvoiceToken } from "@/lib/invoice-token"
 
 const razorpayOrderSchema = z.object({
   customerName: z.string().min(1).transform(stripEmoji),
@@ -46,6 +56,8 @@ const razorpayOrderSchema = z.object({
   ).min(1, "Cart is empty"),
   expectedTotal: z.number().min(0).optional(),
   checkoutSource: z.enum(["direct", "cart"]).optional().default("cart"),
+  useWallet: z.boolean().optional().default(false),
+  walletAmountRequested: z.number().min(0).optional(),
 })
 
 export async function POST(request: Request) {
@@ -86,6 +98,8 @@ export async function POST(request: Request) {
       items,
       expectedTotal,
       checkoutSource,
+      useWallet,
+      walletAmountRequested,
     } = parsed.data
 
     if (checkoutSource === "direct" && items.length !== 1) {
@@ -113,7 +127,7 @@ export async function POST(request: Request) {
 
     let serverAmount = 0
     const productSummaryParts: string[] = []
-    const resolvedOrderItems: Array<{ pid: string; name: string; qty: number; cid?: string; cname?: string }> = []
+    const resolvedOrderItems: Array<{ pid: string; name: string; qty: number; cid?: string; cname?: string; packId?: string; packQty?: number }> = []
     const cumulativeProductQty = new Map<string, number>()
     const itemsForShipping: Array<{ product: (typeof allProducts)[0]; quantity: number }> = []
 
@@ -293,7 +307,19 @@ export async function POST(request: Request) {
 
     const isFree = isEligibleForFreeShipping(serverAmount)
     const shippingAmount = isFree ? 0 : (shippingCalc.shippingCharge ?? 0)
-    const totalAmountInr = serverAmount + shippingAmount
+    const grossTotalInr = Math.round((serverAmount + shippingAmount) * 100) / 100
+
+    let walletApplied = 0
+    if (useWallet) {
+      const walletSummary = await getCustomerWalletSummary(verifiedUserId || verifiedEmail)
+      const cap =
+        walletAmountRequested != null && walletAmountRequested > 0
+          ? Math.min(walletAmountRequested, walletSummary.availableBalance, grossTotalInr)
+          : Math.min(walletSummary.availableBalance, grossTotalInr)
+      walletApplied = Math.max(0, Math.round(cap * 100) / 100)
+    }
+
+    const totalAmountInr = Math.max(0, Math.round((grossTotalInr - walletApplied) * 100) / 100)
 
     if (
       expectedTotal != null &&
@@ -301,12 +327,118 @@ export async function POST(request: Request) {
     ) {
       return NextResponse.json(
         {
-          error: "Product prices or shipping charges have updated. Please review the updated total before paying.",
+          error: "Product prices, wallet balance, or shipping charges have updated. Please review the updated total before paying.",
           code: "PRICE_CHANGED",
           serverTotal: totalAmountInr,
         },
         { status: 409 }
       )
+    }
+
+    // If CLASPO Wallet covers 100% of the order (payable = ₹0), complete directly
+    if (totalAmountInr === 0 && walletApplied > 0) {
+      const orderId = `ORD-${Date.now()}`
+      const walletPayId = `WALLET-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+
+      await debitCustomerWallet({
+        customerId: verifiedUserId || verifiedEmail,
+        amount: walletApplied,
+        referenceId: walletPayId,
+        orderId,
+        description: `Wallet payment for order ${orderId}`,
+        idempotencyKey: `WTX-ORD-${walletPayId}`,
+      })
+
+      await deductStockForOrder({
+        eventId: walletPayId,
+        orderId,
+        paymentId: walletPayId,
+        items: resolvedOrderItems.map((item) => ({
+          productId: item.pid,
+          name: item.name,
+          quantity: item.qty,
+          colorName: item.cname,
+          packId: item.packId,
+          packQuantity: item.packQty,
+        })),
+      })
+
+      const catalogProducts = await getProducts(true)
+      const structuredItems = resolvedOrderItems.map((line) => {
+        const matched = catalogProducts.find((p) => p.productId === line.pid || p.id === line.pid)
+        const matchedPack =
+          matched && Array.isArray(matched.packOptions) && line.packId
+            ? matched.packOptions.find((p) => p.id === line.packId)
+            : undefined
+        const pricing = matched ? getEffectivePricing(matchedPack ?? matched) : null
+        return {
+          productId: matched?.productId || matched?.id || line.pid || "",
+          name: matched?.name || line.name || "Product",
+          imageUrl: matched?.primaryImage || matched?.imageUrl || "",
+          colorName: line.cname || "",
+          packId: matchedPack?.id || line.packId || "",
+          packLabel: matchedPack?.label || "",
+          packQuantity: matchedPack?.quantity || line.packQty || 1,
+          quantity: line.qty,
+          regularPrice: pricing ? pricing.regularPrice : undefined,
+          discountPrice: pricing && pricing.hasDiscount ? pricing.sellingPrice : null,
+          effectivePrice: pricing ? pricing.sellingPrice : undefined,
+        }
+      })
+
+      await appendOrder({
+        orderId,
+        userId: verifiedUserId || undefined,
+        customerName,
+        email: verifiedEmail,
+        phoneNumber: phoneNumber || "",
+        shippingAddress: shippingAddress || "",
+        items: JSON.stringify(structuredItems),
+        product: productSummaryParts.join(", ").substring(0, 500),
+        subtotal: serverAmount,
+        shippingCharge: shippingAmount,
+        discount: walletApplied,
+        totalAmount: 0,
+        amount: 0,
+        paymentMethod: "CLASPO Wallet",
+        paymentStatus: "Paid",
+        orderStatus: "Pending",
+        paymentId: walletPayId,
+        deliveryPincode,
+        shippingProvider: shippingCalc.shippingProvider || "Delhivery",
+        shipmentActualWeight: shippingCalc.actualWeightGrams,
+        shipmentChargeableWeight: shippingCalc.chargeableWeightGrams,
+        shipmentDimensions: shippingCalc.dimensions
+          ? `${shippingCalc.dimensions.length}x${shippingCalc.dimensions.width}x${shippingCalc.dimensions.height} cm`
+          : undefined,
+      })
+
+      await appendOrderStatusHistory({
+        historyId: `HST-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        orderId,
+        previousStatus: "Created",
+        newStatus: "Pending",
+        changedAt: new Date().toISOString(),
+        changedBy: verifiedEmail,
+        remarks: `Paid in full via CLASPO Wallet (₹${walletApplied})`,
+      }).catch(() => {})
+
+      if (verifiedUserId) {
+        await logUserActivity(
+          verifiedUserId,
+          "PAYMENT_SUCCESS",
+          `Order ${orderId} paid in full via CLASPO Wallet (₹${walletApplied})`
+        ).catch(() => {})
+      }
+
+      const invoiceToken = generateInvoiceToken(walletPayId)
+      return NextResponse.json({
+        paidByWallet: true,
+        orderId,
+        paymentId: walletPayId,
+        invoiceToken,
+        walletApplied,
+      })
     }
 
     const razorpay = new Razorpay({
@@ -328,6 +460,7 @@ export async function POST(request: Request) {
         deliveryPincode,
         subtotal: serverAmount.toString(),
         shippingCharge: shippingAmount.toString(),
+        walletApplied: walletApplied.toString(),
       },
     })
 
@@ -350,6 +483,7 @@ export async function POST(request: Request) {
         deliveryPincode,
         subtotal: serverAmount,
         shippingCharge: shippingAmount,
+        walletApplied,
         totalAmount: totalAmountInr,
         orderItems: resolvedOrderItems,
         productSummary: productSummaryParts.join(", ").substring(0, 500),
