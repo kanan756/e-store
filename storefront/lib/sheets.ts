@@ -160,6 +160,33 @@ export const REQUIRED_SHEETS = {
     "shipmentChargeableWeight",
     "shipmentDimensions",
     "shippingCalculationDate",
+    "shipmentId",
+    "awbNumber",
+    "courierName",
+    "shipmentStatus",
+    "bookingStatus",
+    "bookingDate",
+    "pickupDate",
+    "deliveryDate",
+    "lastTrackingEvent",
+    "lastTrackingUpdate",
+    "trackingUrl",
+    "bookingError",
+    "cancellationStatus",
+    "cancellationReason",
+    "cancellationDate",
+  ],
+  ShipmentEvents: [
+    "eventId",
+    "orderId",
+    "awbNumber",
+    "eventStatus",
+    "eventType",
+    "eventLocation",
+    "instructions",
+    "eventTimestamp",
+    "source",
+    "createdAt",
   ],
   OrderStatusHistory: [
     "historyId",
@@ -389,6 +416,36 @@ export interface Order {
   shipmentChargeableWeight?: number
   shipmentDimensions?: string
   shippingCalculationDate?: string
+  // Delhivery One shipment booking & tracking fields
+  shipmentId?: string
+  awbNumber?: string
+  courierName?: string
+  shipmentStatus?: string
+  bookingStatus?: string
+  bookingDate?: string
+  pickupDate?: string
+  deliveryDate?: string
+  lastTrackingEvent?: string
+  lastTrackingUpdate?: string
+  trackingUrl?: string
+  bookingError?: string
+  cancellationStatus?: string
+  cancellationReason?: string
+  cancellationDate?: string
+}
+
+export interface ShipmentEventRecord {
+  rowIndex?: number
+  eventId: string
+  orderId: string
+  awbNumber: string
+  eventStatus: string
+  eventType: string
+  eventLocation: string
+  instructions: string
+  eventTimestamp: string
+  source: string
+  createdAt: string
 }
 
 export interface OrderStatusHistoryItem {
@@ -1386,6 +1443,22 @@ export async function appendOrder(orderData: {
   shipmentChargeableWeight?: number
   shipmentDimensions?: string
   shippingCalculationDate?: string
+  // Delhivery One shipment booking & tracking fields
+  shipmentId?: string
+  awbNumber?: string
+  courierName?: string
+  shipmentStatus?: string
+  bookingStatus?: string
+  bookingDate?: string
+  pickupDate?: string
+  deliveryDate?: string
+  lastTrackingEvent?: string
+  lastTrackingUpdate?: string
+  trackingUrl?: string
+  bookingError?: string
+  cancellationStatus?: string
+  cancellationReason?: string
+  cancellationDate?: string
 }): Promise<string> {
   const orderId = orderData.orderId || `ORD-${Date.now()}`
   const orderNumber = orderData.orderNumber || `CLS-${Date.now().toString().slice(-6)}`
@@ -1457,7 +1530,7 @@ export async function appendOrder(orderData: {
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: "Orders!A:AG",
+    range: "Orders!A:AV",
     valueInputOption: "RAW",
     requestBody: {
       values: [
@@ -1495,6 +1568,21 @@ export async function appendOrder(orderData: {
           orderRecord.shipmentChargeableWeight != null ? orderRecord.shipmentChargeableWeight : "",
           orderRecord.shipmentDimensions || "",
           orderRecord.shippingCalculationDate || "",
+          "", // shipmentId
+          "", // awbNumber
+          "", // courierName
+          "", // shipmentStatus
+          "", // bookingStatus
+          "", // bookingDate
+          "", // pickupDate
+          "", // deliveryDate
+          "", // lastTrackingEvent
+          "", // lastTrackingUpdate
+          "", // trackingUrl
+          "", // bookingError
+          "", // cancellationStatus
+          "", // cancellationReason
+          "", // cancellationDate
         ],
       ],
     },
@@ -1522,6 +1610,68 @@ export async function appendOrder(orderData: {
   return orderId
 }
 
+function mapOrderRow(r: any[], rowIndex: number): Order {
+  const orderId = r[0] ?? ""
+  const transactionId = r[15] ?? ""
+  const orderStatus = (r[14] ?? "").trim() || "Pending"
+  const totalAmount = Number(r[11]) || 0
+  return {
+    rowIndex,
+    orderId,
+    userId: r[1] ?? "",
+    orderNumber: r[2] ?? "",
+    customerName: r[3] ?? "",
+    email: r[4] ?? "",
+    phoneNumber: r[5] ?? "",
+    shippingAddress: r[6] ?? "",
+    items: r[7] ?? "",
+    product: r[7] ?? "",
+    subtotal: Number(r[8]) || 0,
+    shippingCharge: Number(r[9]) || 0,
+    discount: Number(r[10]) || 0,
+    totalAmount,
+    amount: totalAmount,
+    paymentMethod: r[12] ?? "",
+    paymentStatus: r[13] ?? "",
+    orderStatus,
+    status: orderStatus,
+    transactionId,
+    comments: transactionId ? `Payment ID: ${transactionId}` : "",
+    createdAt: r[16] ?? "",
+    updatedAt: r[17] ?? "",
+    acceptedAt: r[18] ?? "",
+    rejectedAt: r[19] ?? "",
+    rejectionReason: r[20] ?? "",
+    packingAt: r[21] ?? "",
+    readyToShipAt: r[22] ?? "",
+    shippingAt: r[23] ?? "",
+    collectedAt: r[24] ?? "",
+    lastStatusUpdatedAt: r[25] ?? (r[17] ?? ""),
+    lastStatusUpdatedBy: r[26] ?? "",
+    deliveryPincode: r[27] ?? "",
+    shippingProvider: r[28] ?? "",
+    shipmentActualWeight: r[29] !== undefined && r[29] !== "" ? Number(r[29]) : undefined,
+    shipmentChargeableWeight: r[30] !== undefined && r[30] !== "" ? Number(r[30]) : undefined,
+    shipmentDimensions: r[31] ?? "",
+    shippingCalculationDate: r[32] ?? "",
+    shipmentId: r[33] ?? "",
+    awbNumber: r[34] ?? "",
+    courierName: r[35] ?? "",
+    shipmentStatus: r[36] ?? "",
+    bookingStatus: r[37] ?? "",
+    bookingDate: r[38] ?? "",
+    pickupDate: r[39] ?? "",
+    deliveryDate: r[40] ?? "",
+    lastTrackingEvent: r[41] ?? "",
+    lastTrackingUpdate: r[42] ?? "",
+    trackingUrl: r[43] ?? "",
+    bookingError: r[44] ?? "",
+    cancellationStatus: r[45] ?? "",
+    cancellationReason: r[46] ?? "",
+    cancellationDate: r[47] ?? "",
+  }
+}
+
 export const getOrdersByEmail = withTTL(async (email: string): Promise<Order[]> => {
   const cleanEmail = email.trim().toLowerCase()
   if (!isSheetsConfigured()) {
@@ -1536,74 +1686,13 @@ export const getOrdersByEmail = withTTL(async (email: string): Promise<Order[]> 
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:AG",
+      range: "Orders!A2:AV",
     })
 
     const rows = res.data.values ?? []
     return rows
-      .filter((r) => (r[4] ?? "").toLowerCase() === cleanEmail)
-      .map((r, i) => {
-        const orderId = r[0] ?? ""
-        const userId = r[1] ?? ""
-        const orderNumber = r[2] ?? ""
-        const customerName = r[3] ?? ""
-        const rowEmail = r[4] ?? ""
-        const phoneNumber = r[5] ?? ""
-        const shippingAddress = r[6] ?? ""
-        const items = r[7] ?? ""
-        const subtotal = Number(r[8]) || 0
-        const shippingCharge = Number(r[9]) || 0
-        const discount = Number(r[10]) || 0
-        const totalAmount = Number(r[11]) || 0
-        const paymentMethod = r[12] ?? ""
-        const paymentStatus = r[13] ?? ""
-        const rawStatus = (r[14] ?? "").trim()
-        const orderStatus = rawStatus || "Pending"
-        const transactionId = r[15] ?? ""
-        const createdAt = r[16] ?? ""
-        const updatedAt = r[17] ?? ""
-
-        return {
-          rowIndex: i + 2,
-          orderId,
-          userId,
-          orderNumber,
-          customerName,
-          email: rowEmail,
-          phoneNumber,
-          shippingAddress,
-          items,
-          product: items, // alias for existing UI
-          subtotal,
-          shippingCharge,
-          discount,
-          totalAmount,
-          amount: totalAmount, // alias for existing UI
-          paymentMethod,
-          paymentStatus,
-          orderStatus,
-          status: orderStatus, // alias for existing UI
-          transactionId,
-          comments: transactionId ? `Payment ID: ${transactionId}` : "",
-          createdAt,
-          updatedAt,
-          acceptedAt: r[18] ?? "",
-          rejectedAt: r[19] ?? "",
-          rejectionReason: r[20] ?? "",
-          packingAt: r[21] ?? "",
-          readyToShipAt: r[22] ?? "",
-          shippingAt: r[23] ?? "",
-          collectedAt: r[24] ?? "",
-          lastStatusUpdatedAt: r[25] ?? (r[17] ?? ""),
-          lastStatusUpdatedBy: r[26] ?? "",
-          deliveryPincode: r[27] ?? "",
-          shippingProvider: r[28] ?? "",
-          shipmentActualWeight: r[29] !== undefined && r[29] !== "" ? Number(r[29]) : undefined,
-          shipmentChargeableWeight: r[30] !== undefined && r[30] !== "" ? Number(r[30]) : undefined,
-          shipmentDimensions: r[31] ?? "",
-          shippingCalculationDate: r[32] ?? "",
-        }
-      })
+      .map((r, i) => mapOrderRow(r, i + 2))
+      .filter((o) => o.email.toLowerCase() === cleanEmail)
   } catch (err) {
     console.error("Error reading Orders sheet:", err)
     return []
@@ -1623,52 +1712,13 @@ export const getOrdersByUserId = withTTL(async (userId: string): Promise<Order[]
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:AG",
+      range: "Orders!A2:AV",
     })
 
     const rows = res.data.values ?? []
     return rows
-      .filter((r) => r[1] === userId)
-      .map((r, i) => ({
-        rowIndex: i + 2,
-        orderId: r[0] ?? "",
-        userId: r[1] ?? "",
-        orderNumber: r[2] ?? "",
-        customerName: r[3] ?? "",
-        email: r[4] ?? "",
-        phoneNumber: r[5] ?? "",
-        shippingAddress: r[6] ?? "",
-        items: r[7] ?? "",
-        product: r[7] ?? "",
-        subtotal: Number(r[8]) || 0,
-        shippingCharge: Number(r[9]) || 0,
-        discount: Number(r[10]) || 0,
-        totalAmount: Number(r[11]) || 0,
-        amount: Number(r[11]) || 0,
-        paymentMethod: r[12] ?? "",
-        paymentStatus: r[13] ?? "",
-        orderStatus: (r[14] ?? "").trim() || "Pending",
-        status: (r[14] ?? "").trim() || "Pending",
-        transactionId: r[15] ?? "",
-        comments: r[15] ? `Payment ID: ${r[15]}` : "",
-        createdAt: r[16] ?? "",
-        updatedAt: r[17] ?? "",
-        acceptedAt: r[18] ?? "",
-        rejectedAt: r[19] ?? "",
-        rejectionReason: r[20] ?? "",
-        packingAt: r[21] ?? "",
-        readyToShipAt: r[22] ?? "",
-        shippingAt: r[23] ?? "",
-        collectedAt: r[24] ?? "",
-        lastStatusUpdatedAt: r[25] ?? (r[17] ?? ""),
-        lastStatusUpdatedBy: r[26] ?? "",
-        deliveryPincode: r[27] ?? "",
-        shippingProvider: r[28] ?? "",
-        shipmentActualWeight: r[29] !== undefined && r[29] !== "" ? Number(r[29]) : undefined,
-        shipmentChargeableWeight: r[30] !== undefined && r[30] !== "" ? Number(r[30]) : undefined,
-        shipmentDimensions: r[31] ?? "",
-        shippingCalculationDate: r[32] ?? "",
-      }))
+      .map((r, i) => mapOrderRow(r, i + 2))
+      .filter((o) => o.userId === userId)
   } catch (err) {
     console.error("Error fetching orders by userId:", err)
     return []
@@ -1688,52 +1738,13 @@ export const getAllOrders = withTTL(async (): Promise<Order[]> => {
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:AG",
+      range: "Orders!A2:AV",
     })
 
     const rows = res.data.values ?? []
     return rows
-      .filter((r) => r[0])
-      .map((r, i) => ({
-        rowIndex: i + 2,
-        orderId: r[0] ?? "",
-        userId: r[1] ?? "",
-        orderNumber: r[2] ?? "",
-        customerName: r[3] ?? "",
-        email: r[4] ?? "",
-        phoneNumber: r[5] ?? "",
-        shippingAddress: r[6] ?? "",
-        items: r[7] ?? "",
-        product: r[7] ?? "",
-        subtotal: Number(r[8]) || 0,
-        shippingCharge: Number(r[9]) || 0,
-        discount: Number(r[10]) || 0,
-        totalAmount: Number(r[11]) || 0,
-        amount: Number(r[11]) || 0,
-        paymentMethod: r[12] ?? "",
-        paymentStatus: r[13] ?? "",
-        orderStatus: (r[14] ?? "").trim() || "Pending",
-        status: (r[14] ?? "").trim() || "Pending",
-        transactionId: r[15] ?? "",
-        comments: r[15] ? `Payment ID: ${r[15]}` : "",
-        createdAt: r[16] ?? "",
-        updatedAt: r[17] ?? "",
-        acceptedAt: r[18] ?? "",
-        rejectedAt: r[19] ?? "",
-        rejectionReason: r[20] ?? "",
-        packingAt: r[21] ?? "",
-        readyToShipAt: r[22] ?? "",
-        shippingAt: r[23] ?? "",
-        collectedAt: r[24] ?? "",
-        lastStatusUpdatedAt: r[25] ?? (r[17] ?? ""),
-        lastStatusUpdatedBy: r[26] ?? "",
-        deliveryPincode: r[27] ?? "",
-        shippingProvider: r[28] ?? "",
-        shipmentActualWeight: r[29] !== undefined && r[29] !== "" ? Number(r[29]) : undefined,
-        shipmentChargeableWeight: r[30] !== undefined && r[30] !== "" ? Number(r[30]) : undefined,
-        shipmentDimensions: r[31] ?? "",
-        shippingCalculationDate: r[32] ?? "",
-      }))
+      .map((r, i) => mapOrderRow(r, i + 2))
+      .filter((o) => Boolean(o.orderId))
   } catch (err) {
     console.error("Error reading all orders:", err)
     return []
@@ -4282,6 +4293,514 @@ export async function updateReturnRequestStatus(params: {
       },
       walletCredited,
     }
+  })
+}
+
+// ── Delhivery One Shipment Booking & Tracking Persistence ─────────────────────
+let bookingLockChain: Promise<void> = Promise.resolve()
+export async function withBookingLock<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void
+  const prev = bookingLockChain
+  bookingLockChain = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+  }
+}
+
+export async function getShipmentEvents(orderId?: string): Promise<ShipmentEventRecord[]> {
+  if (!isSheetsConfigured()) return []
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "ShipmentEvents!A2:J",
+    })
+
+    const rows = res.data.values ?? []
+    const parsed = rows
+      .map((r, idx): ShipmentEventRecord | null => {
+        if (!r[0]) return null
+        return {
+          rowIndex: idx + 2,
+          eventId: r[0] ?? "",
+          orderId: r[1] ?? "",
+          awbNumber: r[2] ?? "",
+          eventStatus: r[3] ?? "",
+          eventType: r[4] ?? "",
+          eventLocation: r[5] ?? "",
+          instructions: r[6] ?? "",
+          eventTimestamp: r[7] ?? "",
+          source: r[8] ?? "",
+          createdAt: r[9] ?? "",
+        }
+      })
+      .filter((x): x is ShipmentEventRecord => Boolean(x))
+
+    return orderId ? parsed.filter((e) => e.orderId === orderId) : parsed
+  } catch (err) {
+    console.error("Failed to read ShipmentEvents:", err)
+    return []
+  }
+}
+
+export async function appendShipmentEvent(event: Omit<ShipmentEventRecord, "rowIndex" | "createdAt">): Promise<void> {
+  if (!isSheetsConfigured()) return
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    const now = new Date().toISOString()
+
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: "ShipmentEvents!A:J",
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[
+          event.eventId,
+          event.orderId,
+          event.awbNumber,
+          event.eventStatus,
+          event.eventType,
+          event.eventLocation,
+          event.instructions,
+          event.eventTimestamp,
+          event.source,
+          now,
+        ]],
+      },
+    })
+  } catch (err) {
+    console.error("Failed to append ShipmentEvent:", err)
+  }
+}
+
+export async function saveOrderShipmentBooking(params: {
+  orderId: string
+  shipmentId: string
+  awbNumber: string
+  courierName: string
+  trackingUrl: string
+  bookingDate: string
+  changedBy: string
+}): Promise<Order | null> {
+  await ensureAllSheetsInitialized()
+  invalidateOrdersCache()
+  const orders = await getAllOrders()
+  const match = orders.find((o) => o.orderId === params.orderId)
+  if (!match || !match.rowIndex) return null
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const now = new Date().toISOString()
+
+  const previousAwb = (match.awbNumber || "").trim()
+  const bookingInstruction = previousAwb && previousAwb !== params.awbNumber
+    ? `New shipment booked via Delhivery One (AWB: ${params.awbNumber}; Previous AWB: ${previousAwb})`
+    : `Shipment booked via Delhivery One (AWB: ${params.awbNumber})`
+
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId,
+    requestBody: {
+      valueInputOption: "RAW",
+      data: [
+        {
+          range: `Orders!AH${match.rowIndex}:AS${match.rowIndex}`,
+          values: [[
+            params.shipmentId,
+            params.awbNumber,
+            params.courierName,
+            "Awaiting Pickup",
+            "Booked",
+            params.bookingDate,
+            match.pickupDate || "",
+            match.deliveryDate || "",
+            "Shipment booked with Delhivery",
+            now,
+            params.trackingUrl,
+            "", // clear previous bookingError
+          ]],
+        },
+        {
+          range: `Orders!AT${match.rowIndex}`,
+          values: [[""]], // reset active cancellationStatus for new shipment
+        },
+        {
+          range: `Orders!R${match.rowIndex}`,
+          values: [[now]],
+        },
+      ],
+    },
+  })
+
+  await appendShipmentEvent({
+    eventId: `SHP-BOOK-${params.orderId}-${Date.now()}`,
+    orderId: params.orderId,
+    awbNumber: params.awbNumber,
+    eventStatus: "Awaiting Pickup",
+    eventType: "BOOKED",
+    eventLocation: "",
+    instructions: bookingInstruction,
+    eventTimestamp: params.bookingDate,
+    source: params.changedBy,
+  })
+
+  invalidateOrdersCache()
+  const refreshed = await getAllOrders()
+  return refreshed.find((o) => o.orderId === params.orderId) ?? null
+}
+
+export async function saveOrderBookingFailure(params: {
+  orderId: string
+  errorMessage: string
+}): Promise<void> {
+  await ensureAllSheetsInitialized()
+  invalidateOrdersCache()
+  const orders = await getAllOrders()
+  const match = orders.find((o) => o.orderId === params.orderId)
+  if (!match || !match.rowIndex) return
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const now = new Date().toISOString()
+
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId,
+    requestBody: {
+      valueInputOption: "RAW",
+      data: [
+        { range: `Orders!AL${match.rowIndex}`, values: [["Failed"]] },
+        { range: `Orders!AS${match.rowIndex}`, values: [[params.errorMessage.slice(0, 500)]] },
+        { range: `Orders!R${match.rowIndex}`, values: [[now]] },
+      ],
+    },
+  })
+
+  await appendShipmentEvent({
+    eventId: `SHP-FAIL-${params.orderId}-${Date.now()}`,
+    orderId: params.orderId,
+    awbNumber: match.awbNumber || "",
+    eventStatus: "Booking Failed",
+    eventType: "BOOKING_ERROR",
+    eventLocation: "",
+    instructions: params.errorMessage.slice(0, 500),
+    eventTimestamp: now,
+    source: "Delhivery One",
+  })
+
+  invalidateOrdersCache()
+}
+
+export async function applyDelhiveryTrackingEvent(params: {
+  awbNumber: string
+  shipmentStatus: string
+  eventType: string
+  eventLocation?: string
+  instructions?: string
+  eventTimestamp?: string
+  isPickedUp: boolean
+  isDelivered: boolean
+  isException: boolean
+  isCancelled?: boolean
+  isRto?: boolean
+  source: "webhook" | "cron" | "manual"
+}): Promise<{
+  matched: boolean
+  orderId?: string
+  previousOrderStatus?: string
+  newOrderStatus?: string
+  duplicateEvent?: boolean
+}> {
+  return withBookingLock(async () => {
+    await ensureAllSheetsInitialized()
+    invalidateOrdersCache()
+    const orders = await getAllOrders()
+    const match = orders.find(
+      (o) => (o.awbNumber || "").trim() === params.awbNumber.trim()
+    )
+    if (!match || !match.rowIndex) {
+      return { matched: false }
+    }
+
+    const eventTs = params.eventTimestamp || new Date().toISOString()
+    const eventSummary = [params.shipmentStatus, params.eventLocation, params.instructions]
+      .filter(Boolean)
+      .join(" — ")
+
+    // Idempotency: check if identical event already recorded
+    const existingEvents = await getShipmentEvents(match.orderId)
+    const isDuplicate = existingEvents.some(
+      (e) =>
+        e.awbNumber === params.awbNumber.trim() &&
+        e.eventStatus === params.shipmentStatus &&
+        e.eventTimestamp === eventTs
+    )
+    if (isDuplicate) {
+      return {
+        matched: true,
+        orderId: match.orderId,
+        previousOrderStatus: match.orderStatus,
+        newOrderStatus: match.orderStatus,
+        duplicateEvent: true,
+      }
+    }
+
+    const now = new Date().toISOString()
+    const currentOrderStatus = match.orderStatus || "Ready to Ship"
+    let nextOrderStatus = currentOrderStatus
+
+    // Final states must never regress
+    const isFinalOrderState =
+      currentOrderStatus === "Collected by Customer" ||
+      currentOrderStatus === "Delivered" ||
+      currentOrderStatus === "Order Returned" ||
+      currentOrderStatus === "Rejected" ||
+      currentOrderStatus === "Cancelled"
+
+    const isCancelledBeforePickup = Boolean(
+      params.isCancelled &&
+      !params.isRto &&
+      !match.pickupDate &&
+      currentOrderStatus === "Ready to Ship"
+    )
+
+    if (!isFinalOrderState) {
+      if (isCancelledBeforePickup) {
+        nextOrderStatus = "Packing"
+      } else if (params.isDelivered && !params.isException) {
+        nextOrderStatus = "Collected by Customer"
+      } else if (
+        params.isPickedUp &&
+        !params.isException &&
+        (currentOrderStatus === "Ready to Ship" || currentOrderStatus === "Packing" || currentOrderStatus === "Accepted")
+      ) {
+        nextOrderStatus = "Shipping"
+      }
+    }
+
+    const nextPickupDate =
+      match.pickupDate || (params.isPickedUp ? eventTs : "")
+    const nextDeliveryDate =
+      match.deliveryDate || (params.isDelivered && !params.isException ? eventTs : "")
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    const batchData: Array<{ range: string; values: string[][] }> = [
+      {
+        range: `Orders!AK${match.rowIndex}`,
+        values: [[params.shipmentStatus]],
+      },
+      {
+        range: `Orders!AN${match.rowIndex}:AQ${match.rowIndex}`,
+        values: [[nextPickupDate, nextDeliveryDate, eventSummary, now]],
+      },
+      {
+        range: `Orders!R${match.rowIndex}`,
+        values: [[now]],
+      },
+    ]
+
+    if (isCancelledBeforePickup) {
+      batchData.push({ range: `Orders!AL${match.rowIndex}`, values: [["Cancelled"]] })
+      batchData.push({
+        range: `Orders!AT${match.rowIndex}:AV${match.rowIndex}`,
+        values: [["Cancelled", params.instructions || "Cancelled via Delhivery", eventTs]],
+      })
+    } else if (params.isRto) {
+      batchData.push({ range: `Orders!AT${match.rowIndex}`, values: [["RTO Requested"]] })
+    }
+
+    if (nextOrderStatus !== currentOrderStatus) {
+      batchData.push({ range: `Orders!O${match.rowIndex}`, values: [[nextOrderStatus]] })
+      batchData.push({
+        range: `Orders!Z${match.rowIndex}:AA${match.rowIndex}`,
+        values: [[now, `Delhivery (${params.source})`]],
+      })
+      if (nextOrderStatus === "Shipping" && !match.shippingAt) {
+        batchData.push({ range: `Orders!X${match.rowIndex}`, values: [[nextPickupDate || now]] })
+      } else if (nextOrderStatus === "Collected by Customer" && !match.collectedAt) {
+        batchData.push({ range: `Orders!Y${match.rowIndex}`, values: [[nextDeliveryDate || now]] })
+      }
+    }
+
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: {
+        valueInputOption: "RAW",
+        data: batchData,
+      },
+    })
+
+    await appendShipmentEvent({
+      eventId: `SHP-TRK-${match.orderId}-${Date.now()}`,
+      orderId: match.orderId,
+      awbNumber: params.awbNumber.trim(),
+      eventStatus: params.shipmentStatus,
+      eventType: params.eventType,
+      eventLocation: params.eventLocation || "",
+      instructions: params.instructions || "",
+      eventTimestamp: eventTs,
+      source: `delhivery_${params.source}`,
+    })
+
+    if (nextOrderStatus !== currentOrderStatus) {
+      await appendOrderStatusHistory({
+        historyId: `HST-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        orderId: match.orderId,
+        previousStatus: currentOrderStatus,
+        newStatus: nextOrderStatus,
+        changedAt: now,
+        changedBy: `Delhivery (${params.source})`,
+        remarks: eventSummary || `Delhivery status: ${params.shipmentStatus}`,
+      }).catch(() => {})
+    }
+
+    invalidateOrdersCache()
+    return {
+      matched: true,
+      orderId: match.orderId,
+      previousOrderStatus: currentOrderStatus,
+      newOrderStatus: nextOrderStatus,
+      duplicateEvent: false,
+    }
+  })
+}
+
+export async function saveOrderShipmentCancellation(params: {
+  orderId: string
+  awbNumber: string
+  shipmentStatus: string
+  cancellationReason: string
+  changedBy: string
+  confirmedCancelled: boolean
+  isRto?: boolean
+  apiMessage?: string
+}): Promise<{ alreadyCancelled?: boolean; order: Order | null }> {
+  return withBookingLock(async () => {
+    await ensureAllSheetsInitialized()
+    invalidateOrdersCache()
+    const orders = await getAllOrders()
+    const match = orders.find((o) => o.orderId === params.orderId)
+    if (!match || !match.rowIndex) {
+      return { order: null }
+    }
+
+    if (match.cancellationStatus === "Cancelled" || match.bookingStatus === "Cancelled") {
+      return { alreadyCancelled: true, order: match }
+    }
+
+    const now = new Date().toISOString()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    if (!params.confirmedCancelled) {
+      // Delhivery rejected cancellation: keep existing orderStatus and shipmentStatus intact
+      await sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId,
+        requestBody: {
+          valueInputOption: "RAW",
+          data: [
+            { range: `Orders!AT${match.rowIndex}`, values: [["Rejected"]] },
+            { range: `Orders!R${match.rowIndex}`, values: [[now]] },
+          ],
+        },
+      })
+
+      await appendShipmentEvent({
+        eventId: `SHP-CXL-REJ-${match.orderId}-${Date.now()}`,
+        orderId: match.orderId,
+        awbNumber: params.awbNumber,
+        eventStatus: match.shipmentStatus || "Active",
+        eventType: "CANCELLATION_REJECTED",
+        eventLocation: "",
+        instructions: params.apiMessage || "Delhivery rejected shipment cancellation.",
+        eventTimestamp: now,
+        source: params.changedBy,
+      })
+
+      invalidateOrdersCache()
+      const refreshed = await getAllOrders()
+      return { order: refreshed.find((o) => o.orderId === params.orderId) ?? match }
+    }
+
+    const prevStatus = match.orderStatus || "Ready to Ship"
+    const isPickedUpOrRto = Boolean(params.isRto || match.pickupDate)
+    const nextOrderStatus = isPickedUpOrRto ? prevStatus : "Packing"
+    const nextBookingStatus = isPickedUpOrRto ? match.bookingStatus || "Booked" : "Cancelled"
+    const nextCancelStatus = isPickedUpOrRto ? "RTO Requested" : "Cancelled"
+    const eventDesc = isPickedUpOrRto
+      ? `RTO / cancellation requested via Delhivery (AWB: ${params.awbNumber}). Reason: ${params.cancellationReason}`
+      : `Shipment cancelled before pickup (AWB: ${params.awbNumber}); order returned to Packing. Reason: ${params.cancellationReason}`
+
+    const batchData: Array<{ range: string; values: (string | number)[][] }> = [
+      { range: `Orders!AK${match.rowIndex}`, values: [[params.shipmentStatus]] },
+      { range: `Orders!AL${match.rowIndex}`, values: [[nextBookingStatus]] },
+      { range: `Orders!AP${match.rowIndex}:AQ${match.rowIndex}`, values: [[eventDesc, now]] },
+      {
+        range: `Orders!AT${match.rowIndex}:AV${match.rowIndex}`,
+        values: [[nextCancelStatus, params.cancellationReason, now]],
+      },
+      { range: `Orders!R${match.rowIndex}`, values: [[now]] },
+    ]
+
+    if (nextOrderStatus !== prevStatus) {
+      batchData.push({ range: `Orders!O${match.rowIndex}`, values: [[nextOrderStatus]] })
+      batchData.push({
+        range: `Orders!Z${match.rowIndex}:AA${match.rowIndex}`,
+        values: [[now, params.changedBy]],
+      })
+    }
+
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: {
+        valueInputOption: "RAW",
+        data: batchData,
+      },
+    })
+
+    await appendShipmentEvent({
+      eventId: `SHP-CXL-${match.orderId}-${Date.now()}`,
+      orderId: match.orderId,
+      awbNumber: params.awbNumber,
+      eventStatus: params.shipmentStatus,
+      eventType: isPickedUpOrRto ? "RTO_REQUESTED" : "CANCELLED",
+      eventLocation: "",
+      instructions: eventDesc,
+      eventTimestamp: now,
+      source: params.changedBy,
+    })
+
+    if (nextOrderStatus !== prevStatus) {
+      await appendOrderStatusHistory({
+        historyId: `HST-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        orderId: match.orderId,
+        previousStatus: prevStatus,
+        newStatus: nextOrderStatus,
+        changedAt: now,
+        changedBy: params.changedBy,
+        remarks: eventDesc,
+      }).catch(() => {})
+    }
+
+    invalidateOrdersCache()
+    const refreshed = await getAllOrders()
+    return { order: refreshed.find((o) => o.orderId === params.orderId) ?? null }
   })
 }
 

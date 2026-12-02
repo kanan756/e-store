@@ -15,6 +15,7 @@ import {
   restoreStockForOrder,
   ALLOWED_STATUS_TRANSITIONS,
 } from "@/lib/sheets"
+import { bookOrderWithDelhiveryIfNeeded } from "@/lib/delhivery-booking"
 
 const transitionSchema = z.object({
   status: z.enum([
@@ -102,12 +103,47 @@ export async function POST(
     )
   }
 
+  // Automatically book Delhivery shipment before moving to "Ready to Ship"
+  let bookingInfo: { awbNumber?: string; shipmentId?: string; trackingUrl?: string; alreadyBooked?: boolean } | undefined
+  if (targetStatus === "Ready to Ship") {
+    const bookingResult = await bookOrderWithDelhiveryIfNeeded({
+      orderId,
+      changedBy: session.email,
+    })
+    if (!bookingResult.success) {
+      revalidatePath("/secure-product-manager/orders")
+      revalidatePath(`/secure-product-manager/orders/${orderId}`)
+      revalidatePath("/secure-product-manager/order-tracking")
+      return NextResponse.json(
+        {
+          error: bookingResult.error || "Delhivery shipment booking failed. Order status was retained.",
+          bookingFailed: true,
+          bookingError: bookingResult.error,
+        },
+        { status: 422 }
+      )
+    }
+    bookingInfo = {
+      awbNumber: bookingResult.awbNumber,
+      shipmentId: bookingResult.shipmentId,
+      trackingUrl: bookingResult.trackingUrl,
+      alreadyBooked: bookingResult.alreadyBooked,
+    }
+  }
+
   // Perform database transition and record in OrderStatusHistory
+  const defaultRemark =
+    targetStatus === "Rejected"
+      ? rejectionReason
+      : targetStatus === "Ready to Ship" && bookingInfo?.awbNumber
+      ? `Ready to Ship — Delhivery AWB: ${bookingInfo.awbNumber}`
+      : `Status updated to ${targetStatus}`
+
   const result = await transitionOrderStatus({
     orderId,
     newStatus: targetStatus,
     changedBy: session.email,
-    remarks: remarks || (targetStatus === "Rejected" ? rejectionReason : `Status updated to ${targetStatus}`),
+    remarks: remarks || defaultRemark,
     rejectionReason,
   })
 
@@ -172,6 +208,7 @@ export async function POST(
     orderId,
     newStatus: targetStatus,
     order: result.order,
+    booking: bookingInfo,
     stockRestored,
     refundIssued,
     refundError,

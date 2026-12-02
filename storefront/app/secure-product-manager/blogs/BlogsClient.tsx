@@ -421,18 +421,6 @@ export default function BlogsClient() {
                     {/* Actions */}
                     <td>
                       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-                        {blog.published && blog.slug && (
-                          <Link
-                            href={`/blog/${blog.slug}`}
-                            target="_blank"
-                            className="pm-btn pm-btn-secondary"
-                            style={{ fontSize: 12.5, padding: "6px 12px" }}
-                            title="View live blog post"
-                          >
-                            View
-                          </Link>
-                        )}
-
                         {/* Publish toggle */}
                         <button
                           onClick={() => handleTogglePublish(blog)}

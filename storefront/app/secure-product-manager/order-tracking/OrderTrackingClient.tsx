@@ -14,6 +14,7 @@ import {
   parseOrderItems,
 } from "../orders/order-utils"
 import OrderTimeline from "../orders/OrderTimeline"
+import DelhiveryShipmentCard from "@/components/DelhiveryShipmentCard"
 
 type TrackingTab =
   | "Accepted"
@@ -169,6 +170,18 @@ export default function OrderTrackingClient({
       )
       const data = await res.json()
       if (!res.ok) {
+        if (data.bookingFailed) {
+          const failedOrder: Order = {
+            ...order,
+            bookingStatus: "Failed",
+            bookingError: data.bookingError || data.error,
+          }
+          setOrders((prev) => prev.map((o) => (o.orderId === order.orderId ? failedOrder : o)))
+          if (selectedOrder && selectedOrder.orderId === order.orderId) {
+            setSelectedOrder(failedOrder)
+          }
+          setTransitionTarget(null)
+        }
         showToast("error", data.error || `Failed to advance order to ${targetStatus}`)
         return
       }
@@ -770,6 +783,14 @@ export default function OrderTrackingClient({
                   history={selectedOrderHistory}
                 />
               </div>
+
+              <DelhiveryShipmentCard
+                order={selectedOrder}
+                onOrderUpdated={(updated) => {
+                  setSelectedOrder(updated)
+                  setOrders((prev) => prev.map((o) => (o.orderId === updated.orderId ? updated : o)))
+                }}
+              />
 
               {/* Next Action in Drawer */}
               <div

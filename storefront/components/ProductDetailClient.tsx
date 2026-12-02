@@ -805,8 +805,6 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                 </div>
               </div>
 
-              <ReturnPolicy variant="compact" />
-
               {/* Amazon-style Pack / Quantity Selector */}
               {hasPackOptions && (
                 <div

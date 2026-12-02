@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/delhivery-sync",
+      "schedule": "*/15 * * * *"
+    }
+  ]
+}

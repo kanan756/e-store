@@ -13,6 +13,7 @@ import {
   NEXT_AVAILABLE_ACTIONS,
 } from "../order-utils"
 import OrderTimeline from "../OrderTimeline"
+import DelhiveryShipmentCard from "@/components/DelhiveryShipmentCard"
 
 interface OrderDetailClientProps {
   initialOrder: Order
@@ -123,6 +124,14 @@ export default function OrderDetailClient({
       )
       const data = await res.json()
       if (!res.ok) {
+        if (data.bookingFailed) {
+          setOrder((prev) => ({
+            ...prev,
+            bookingStatus: "Failed",
+            bookingError: data.bookingError || data.error,
+          }))
+          setActionModal(null)
+        }
         showToast("error", data.error || `Failed to transition order to ${targetStatus}`)
         return
       }
@@ -391,6 +400,11 @@ export default function OrderDetailClient({
 
       {/* Visual Order Tracking Timeline */}
       <OrderTimeline order={order} history={history} />
+
+      <DelhiveryShipmentCard
+        order={order}
+        onOrderUpdated={(updated) => setOrder(updated)}
+      />
 
       {/* Grid: Customer Info, Delivery Address, Payment Info */}
       <div

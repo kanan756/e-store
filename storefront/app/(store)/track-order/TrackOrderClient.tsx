@@ -158,6 +158,7 @@ function StatusBadge({ status }: { status: string }) {
       bg = "#F0FDFA"
       border = "#5EEAD4"
       break
+    case "Cancelled":
     case "Rejected":
       color = "#B91C1C"
       bg = "#FEF2F2"
@@ -526,6 +527,73 @@ function OrderCard({
         <div style={{ padding: "0 24px 24px", borderTop: "1px solid #F3F4F6" }}>
           {/* Visual Tracking Timeline */}
           <OrderTrackingTimeline order={order} />
+
+          {/* Delhivery Shipment & AWB Tracking Info */}
+          {(order.awbNumber || order.bookingStatus === "Failed" || order.lastTrackingEvent) && (
+            <div
+              style={{
+                marginTop: 18,
+                padding: "14px 16px",
+                borderRadius: 10,
+                background: order.bookingStatus === "Failed" ? "#FEF2F2" : "#F8FAFC",
+                border: `1px solid ${order.bookingStatus === "Failed" ? "#FECACA" : "#E2E8F0"}`,
+                fontSize: 13,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 6 }}>
+                <strong style={{ color: "#111827" }}>
+                  Courier: {order.courierName || order.shippingProvider || "Delhivery"}
+                </strong>
+                {order.awbNumber && (
+                  <span style={{ fontFamily: "monospace", fontWeight: 700, color: "#1D4ED8" }}>
+                    AWB: {order.awbNumber}
+                  </span>
+                )}
+              </div>
+              {order.shipmentStatus && (
+                <div style={{ color: "#374151", marginBottom: 4 }}>
+                  <strong>Shipment Status:</strong> {order.shipmentStatus}
+                </div>
+              )}
+              {order.lastTrackingEvent && (
+                <div style={{ color: "#4B5563", marginBottom: 4 }}>
+                  <strong>Latest Update:</strong> {order.lastTrackingEvent}
+                </div>
+              )}
+              {order.pickupDate && (
+                <div style={{ color: "#4B5563", marginBottom: 4 }}>
+                  <strong>Picked Up:</strong> {formatCustomerDateTime(order.pickupDate)}
+                </div>
+              )}
+              {order.deliveryDate && (
+                <div style={{ color: "#059669", fontWeight: 600, marginBottom: 4 }}>
+                  <strong>Delivered:</strong> {formatCustomerDateTime(order.deliveryDate)}
+                </div>
+              )}
+              {order.bookingStatus === "Failed" && (
+                <div style={{ color: "#B91C1C", fontWeight: 600 }}>
+                  Shipment booking is being retried by our fulfillment team.
+                </div>
+              )}
+              {order.cancellationStatus === "Cancelled" && (
+                <div style={{ color: "#991B1B", fontWeight: 600, marginTop: 4 }}>
+                  Shipment Cancelled{order.cancellationReason ? ` — ${order.cancellationReason}` : ""}
+                </div>
+              )}
+              {order.trackingUrl && (
+                <div style={{ marginTop: 8 }}>
+                  <a
+                    href={order.trackingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: "#F36B12", fontWeight: 700, textDecoration: "underline" }}
+                  >
+                    Track Parcel on Delhivery ↗
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Ordered Products Breakdown */}
           {products.length > 0 && (
