@@ -176,6 +176,8 @@ export async function POST(request: Request) {
       // Validate Pack Option if configured on product
       const productPacks = Array.isArray(product.packOptions) ? product.packOptions : []
       let resolvedPackLabel = ""
+      let resolvedPackId = ""
+      let resolvedPackQty = 0
       let pricingSource: { price: number; discountPrice?: number | null } = product
       let productForShipping = product
 
@@ -200,6 +202,8 @@ export async function POST(request: Request) {
           )
         }
         resolvedPackLabel = matchedPack.label
+        resolvedPackId = matchedPack.id
+        resolvedPackQty = matchedPack.quantity
         pricingSource = matchedPack
         productForShipping = {
           ...product,
@@ -252,6 +256,7 @@ export async function POST(request: Request) {
         name: `${product.name}${resolvedPackLabel ? ` - ${resolvedPackLabel}` : ""}`,
         qty: item.quantity,
         ...(resolvedColorName ? { cname: resolvedColorName } : {}),
+        ...(resolvedPackId ? { packId: resolvedPackId, packQty: resolvedPackQty } : {}),
       })
       itemsForShipping.push({
         product: productForShipping,

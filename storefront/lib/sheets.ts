@@ -3130,6 +3130,8 @@ export interface StockOrderLineInput {
   quantity: number
   colorId?: string
   colorName?: string
+  packId?: string
+  packQuantity?: number
 }
 
 let stockLockChain: Promise<void> = Promise.resolve()
@@ -3309,9 +3311,37 @@ export async function deductStockForOrder(params: {
         })
       }
 
+      // Deduct pack-specific stock if this order line specifies a pack
+      let updatedPackOptions = product.packOptions
+      let updatedPackSpecific = false
+      if (
+        Array.isArray(product.packOptions) &&
+        product.packOptions.length > 0 &&
+        (line.packId || line.packQuantity)
+      ) {
+        updatedPackOptions = product.packOptions.map((p) => {
+          const matches =
+            (line.packId && p.id === line.packId) ||
+            (line.packQuantity && p.quantity === line.packQuantity)
+          if (!matches) return p
+          if (p.stock != null) {
+            updatedPackSpecific = true
+            previousStock = Math.max(0, p.stock)
+            const nextPackStock = Math.max(0, previousStock - qty)
+            clampedZero = previousStock < qty
+            updatedStock = nextPackStock
+            return { ...p, stock: nextPackStock }
+          }
+          return p
+        })
+      }
+
       // If colour-specific stock was updated, keep product-level passive stock synced
       // if all colours have stock configured; otherwise only update product.stock when no colour stock.
       let nextProductStock = updatedStock
+      if (updatedPackSpecific) {
+        nextProductStock = Math.max(0, (product.stock ?? 0) - qty)
+      }
       if (updatedColorSpecific && Array.isArray(updatedColors)) {
         const allHaveColorStock = updatedColors.every((c) => c.stock != null)
         if (allHaveColorStock) {
@@ -3324,6 +3354,7 @@ export async function deductStockForOrder(params: {
       const updated = await updateProductById(product.id, {
         stock: nextProductStock,
         colors: updatedColors,
+        packOptions: updatedPackOptions,
       })
 
       if (updated) {
@@ -3331,6 +3362,7 @@ export async function deductStockForOrder(params: {
         product.stock = nextProductStock
         product.inStock = updated.inStock
         product.colors = updatedColors
+        product.packOptions = updatedPackOptions
       }
 
       updatedProducts.push({
