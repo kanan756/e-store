@@ -48,17 +48,17 @@ export async function POST(
     return NextResponse.json({ error: "Order not found" }, { status: 404 })
   }
 
-  if (!order.awbNumber || order.bookingStatus !== "Booked") {
-    return NextResponse.json(
-      { error: "This order does not have a booked Delhivery shipment to cancel." },
-      { status: 400 }
-    )
-  }
-
   if (order.cancellationStatus === "Cancelled" || order.bookingStatus === "Cancelled") {
     return NextResponse.json(
       { error: "This shipment has already been cancelled." },
       { status: 409 }
+    )
+  }
+
+  if (!order.awbNumber || order.bookingStatus !== "Booked") {
+    return NextResponse.json(
+      { error: "This order does not have a booked Delhivery shipment to cancel." },
+      { status: 400 }
     )
   }
 
