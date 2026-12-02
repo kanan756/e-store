@@ -12,12 +12,13 @@
  *    prices from Google Sheets and creates a secure Razorpay order.
  */
 
-import { useState, useCallback, useEffect, useRef } from "react"
+import { useState, useCallback, useEffect, useRef, useMemo } from "react"
 import type { ChangeEvent, FormEvent } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { z } from "zod"
-import { useCart } from "@/context/cart-context"
+import { useCart, type CartItem, type CartPriceChange } from "@/context/cart-context"
 import { formatPrice } from "@/lib/format"
 import { CHECKOUT_PHONE_REGEX, sanitizePhoneDigits } from "@/lib/sanitize"
 import Script from "next/script"
@@ -118,21 +119,31 @@ const EMPTY_FORM: FormData = {
 
 export default function CheckoutClient() {
   const {
-    items,
-    subtotal,
+    items: cartItems,
+    subtotal: cartSubtotal,
     clearCart,
     syncCart,
-    syncing,
-    priceChanges,
-    hasUnavailableItems,
-    priceChangeConfirmed,
-    confirmPriceChanges,
+    syncing: cartSyncing,
+    priceChanges: cartPriceChanges,
+    hasUnavailableItems: cartHasUnavailableItems,
+    priceChangeConfirmed: cartPriceChangeConfirmed,
+    confirmPriceChanges: cartConfirmPriceChanges,
   } = useCart()
   const router = useRouter()
   const { data: session, status } = useSession()
+  const [isDirectMode, setIsDirectMode] = useState(false)
+  const [modeReady, setModeReady] = useState(false)
+  const [directItems, setDirectItems] = useState<CartItem[]>([])
+  const [directSyncing, setDirectSyncing] = useState(false)
+  const [directPriceChanges, setDirectPriceChanges] = useState<CartPriceChange[]>([])
+  const [directPriceChangeConfirmed, setDirectPriceChangeConfirmed] = useState(true)
+  const directItemsRef = useRef<CartItem[]>([])
+  directItemsRef.current = directItems
+
   const [form, setForm] = useState<FormData>(EMPTY_FORM)
   const [loading, setLoading] = useState(false)
   const isSubmitting = useRef(false)
+  const phoneEditedRef = useRef(false)
   const [error, setError] = useState("")
   const [phoneTouched, setPhoneTouched] = useState(false)
   const [saveInfo, setSaveInfo] = useState(false)
@@ -146,14 +157,142 @@ export default function CheckoutClient() {
     dimensions?: { length: number; width: number; height: number }
   } | null>(null)
 
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const direct = new URLSearchParams(window.location.search).get("mode") === "direct"
+    setIsDirectMode(direct)
+    if (direct) {
+      try {
+        const raw = sessionStorage.getItem("claspo_direct_checkout")
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (parsed && typeof parsed === "object" && parsed.id) {
+            setDirectItems([parsed as CartItem])
+          }
+        }
+      } catch {}
+    }
+    setModeReady(true)
+  }, [])
+
+  const syncDirectItems = useCallback(async () => {
+    const target = directItemsRef.current
+    if (!target || target.length === 0) {
+      setDirectPriceChanges([])
+      setDirectPriceChangeConfirmed(true)
+      return
+    }
+    setDirectSyncing(true)
+    try {
+      const res = await fetch("/api/cart/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: target.map((i) => ({
+            id: i.id,
+            productId: i.productId,
+            price: i.price,
+            quantity: i.quantity,
+            selectedColor: i.selectedColor ?? null,
+            selectedPack: i.selectedPack ?? null,
+          })),
+        }),
+      })
+      if (!res.ok) return
+      const data = await res.json()
+      if (!Array.isArray(data.items)) return
+
+      const changes: CartPriceChange[] = []
+      const updated: CartItem[] = target.map((existing, idx) => {
+        const match = data.items[idx]
+        if (!match) return existing
+        if (match.priceChanged && match.found) {
+          changes.push({
+            id: match.id,
+            productId: match.productId,
+            name: match.name || existing.name,
+            previousPrice: match.previousPrice,
+            newPrice: match.newPrice,
+          })
+        }
+        if (!match.found) {
+          return { ...existing, inStock: false, stock: 0, unavailableReason: "deleted" }
+        }
+        return {
+          ...existing,
+          id: match.id,
+          productId: match.productId,
+          name: match.name,
+          category: match.category,
+          imageUrl: match.imageUrl || existing.imageUrl,
+          regularPrice: match.regularPrice,
+          discountPrice: match.discountPrice,
+          price: match.price,
+          stock: match.stock,
+          inStock: match.available,
+          selectedColor: match.selectedColor !== undefined ? match.selectedColor : existing.selectedColor,
+          selectedPack: match.selectedPack !== undefined ? match.selectedPack : existing.selectedPack,
+          unavailableReason: match.unavailableReason ?? null,
+          quantity: match.stockAdjusted ? match.adjustedQuantity : existing.quantity,
+        }
+      })
+
+      setDirectItems(updated)
+      try {
+        if (updated[0]) {
+          sessionStorage.setItem("claspo_direct_checkout", JSON.stringify(updated[0]))
+        }
+      } catch {}
+      if (changes.length > 0) {
+        setDirectPriceChanges(changes)
+        setDirectPriceChangeConfirmed(false)
+      }
+    } catch {
+      // Keep existing direct item if offline
+    } finally {
+      setDirectSyncing(false)
+    }
+  }, [])
+
+  const items = isDirectMode ? directItems : cartItems
+  const subtotal = useMemo(
+    () =>
+      isDirectMode
+        ? directItems.filter((i) => i.inStock !== false).reduce((sum, i) => sum + i.price * i.quantity, 0)
+        : cartSubtotal,
+    [cartSubtotal, directItems, isDirectMode]
+  )
+  const syncing = isDirectMode ? directSyncing : cartSyncing
+  const priceChanges = isDirectMode ? directPriceChanges : cartPriceChanges
+  const hasUnavailableItems = isDirectMode
+    ? directItems.some((i) => i.inStock === false || Boolean(i.unavailableReason))
+    : cartHasUnavailableItems
+  const priceChangeConfirmed = isDirectMode ? directPriceChangeConfirmed : cartPriceChangeConfirmed
+  const confirmPriceChanges = useCallback(() => {
+    if (isDirectMode) {
+      setDirectPriceChangeConfirmed(true)
+    } else {
+      cartConfirmPriceChanges()
+    }
+  }, [cartConfirmPriceChanges, isDirectMode])
+  const syncActiveCheckout = useCallback(async () => {
+    if (isDirectMode) {
+      await syncDirectItems()
+    } else {
+      await syncCart()
+    }
+  }, [isDirectMode, syncCart, syncDirectItems])
+
   // Redirect to login if not authenticated, otherwise sync latest prices/stock
   useEffect(() => {
+    if (!modeReady) return
     if (status === "unauthenticated") {
-      router.push("/login?callbackUrl=" + encodeURIComponent("/checkout") + "&message=" + encodeURIComponent("Please log in to your CLASPO account to complete checkout."))
+      const callbackPath = isDirectMode ? "/checkout?mode=direct" : "/checkout"
+      router.push("/login?callbackUrl=" + encodeURIComponent(callbackPath) + "&message=" + encodeURIComponent("Please log in to your CLASPO account to complete checkout."))
     } else if (status === "authenticated") {
-      void syncCart()
+      void syncActiveCheckout()
     }
-  }, [status, router, syncCart])
+  }, [status, router, modeReady, isDirectMode, syncActiveCheckout])
 
   const userStorageScope = (session?.user as any)?.id || session?.user?.email?.toLowerCase() || null
   const savedInfoStorageKey = userStorageScope ? `claspo_saved_checkout_${userStorageScope}` : null
@@ -169,9 +308,10 @@ export default function CheckoutClient() {
       }
       if (saved) {
         const parsed = JSON.parse(saved)
+        const savedPhone = sanitizePhoneDigits(String(parsed.phone || ""))
         setForm({
           ...parsed,
-          phone: sanitizePhoneDigits(String(parsed.phone || "")),
+          phone: CHECKOUT_PHONE_REGEX.test(savedPhone) ? savedPhone : "",
           postalCode: parsed.postalCode || savedPincode,
         })
         setSaveInfo(true)
@@ -188,6 +328,29 @@ export default function CheckoutClient() {
       }
     } catch {}
   }, [session, savedInfoStorageKey])
+
+  // Auto-fetch registered phone number from authenticated customer's profile
+  useEffect(() => {
+    if (status !== "authenticated") return
+    let active = true
+    fetch("/api/customer/profile", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data || phoneEditedRef.current) return
+        const profilePhone = sanitizePhoneDigits(String(data.phoneNumber || ""))
+        if (!CHECKOUT_PHONE_REGEX.test(profilePhone)) return
+        setForm((prev) => {
+          if (phoneEditedRef.current || CHECKOUT_PHONE_REGEX.test(prev.phone)) {
+            return prev
+          }
+          return { ...prev, phone: profilePhone }
+        })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [status])
 
   // Live Delhivery rate calculation when a valid 6-digit PIN code is present
   useEffect(() => {
@@ -266,6 +429,9 @@ export default function CheckoutClient() {
 
 
   const set = (field: keyof FormData) => (e: ChangeEvent<HTMLInputElement>) => {
+    if (field === "phone") {
+      phoneEditedRef.current = true
+    }
     const value = field === "phone" ? sanitizePhoneDigits(e.target.value) : e.target.value
     setForm((f) => ({ ...f, [field]: value }))
   }
@@ -289,6 +455,7 @@ export default function CheckoutClient() {
       try {
         const parsed = checkoutSchema.safeParse(form)
         if (!parsed.success) {
+          setPhoneTouched(true)
           setError(parsed.error.issues[0]?.message ?? "Please check your details.")
           setLoading(false)
           isSubmitting.current = false
@@ -340,6 +507,7 @@ export default function CheckoutClient() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            checkoutSource: isDirectMode ? "direct" : "cart",
             customerName: `${details.firstName} ${details.lastName}`,
             email: details.email,
             deliveryPincode: details.postalCode,
@@ -362,7 +530,7 @@ export default function CheckoutClient() {
         })
         const data = await res.json()
         if (res.status === 409 && data.code === "PRICE_CHANGED") {
-          await syncCart()
+          await syncActiveCheckout()
           throw new Error(data.error || "Prices have changed. Please review your updated total.")
         }
         if (!res.ok) throw new Error(data.error || "Failed to initialize Razorpay checkout")
@@ -404,8 +572,15 @@ export default function CheckoutClient() {
               if (verifyData.invoiceToken) {
                 sessionStorage.setItem("invoice_token", verifyData.invoiceToken)
               }
-              clearCart()
-              window.location.href = `/order-confirmed?payment_id=${response.razorpay_payment_id}`
+              if (isDirectMode) {
+                try {
+                  sessionStorage.removeItem("claspo_direct_checkout")
+                } catch {}
+                window.location.href = `/order-confirmed?payment_id=${response.razorpay_payment_id}&mode=direct`
+              } else {
+                clearCart()
+                window.location.href = `/order-confirmed?payment_id=${response.razorpay_payment_id}`
+              }
             } catch (vErr: any) {
               setError(vErr.message || "Payment verification failed.")
               setLoading(false)
@@ -433,10 +608,10 @@ export default function CheckoutClient() {
         isSubmitting.current = false
       }
     },
-    [items, form, clearCart, saveInfo, syncing, hasUnavailableItems, priceChangeConfirmed, subtotal, syncCart, shippingCharge, shippingLoading, shippingError]
+    [items, form, clearCart, saveInfo, syncing, hasUnavailableItems, priceChangeConfirmed, subtotal, syncActiveCheckout, shippingCharge, shippingLoading, shippingError, isDirectMode, savedInfoStorageKey]
   )
 
-  if (status === "loading") {
+  if (status === "loading" || !modeReady) {
     return <ClaspoLoader fullScreen message="Loading checkout…" />
   }
 
@@ -448,7 +623,12 @@ export default function CheckoutClient() {
     return (
       <div className="checkout-page">
         <div className="W" style={{ textAlign: "center" }}>
-          <p style={{ color: "var(--text2)" }}>Your cart is empty.</p>
+          <p style={{ color: "var(--text2)", marginBottom: 16 }}>
+            {isDirectMode ? "No product selected for direct checkout." : "Your cart is empty."}
+          </p>
+          <Link href="/products" className="btn bp">
+            Browse Products
+          </Link>
         </div>
       </div>
     )
@@ -458,7 +638,7 @@ export default function CheckoutClient() {
     <div className="checkout-page">
       <div className="W">
         <div style={{ marginBottom: 20 }}>
-          <BackButton fallbackRoute="/cart" />
+          <BackButton fallbackRoute={isDirectMode && items[0]?.id ? `/products/${items[0].id}` : "/cart"} />
         </div>
 
         <div style={{ marginBottom: 48 }}>
@@ -522,7 +702,9 @@ export default function CheckoutClient() {
               fontWeight: 600,
             }}
           >
-            Some items in your cart are unavailable or out of stock. Please return to your cart to remove them before paying.
+            {isDirectMode
+              ? "This product or selected pack is currently unavailable or out of stock. Please return to the product page."
+              : "Some items in your cart are unavailable or out of stock. Please return to your cart to remove them before paying."}
           </div>
         )}
 

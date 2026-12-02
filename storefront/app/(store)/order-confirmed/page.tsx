@@ -9,10 +9,13 @@ function OrderConfirmedContent() {
   const { clearCart } = useCart()
   const searchParams = useSearchParams()
   const paymentId = searchParams.get("payment_id") ?? searchParams.get("session_id") ?? ""
+  const isDirectMode = searchParams.get("mode") === "direct"
   const [downloadToken, setDownloadToken] = useState("")
 
   useEffect(() => {
-    clearCart()
+    if (!isDirectMode) {
+      clearCart()
+    }
     // Retrieve the HMAC token stored by the checkout page before redirect.
     // Using sessionStorage (not the URL) keeps the token out of server logs
     // and browser history. Cleared immediately after reading so it cannot
@@ -22,7 +25,7 @@ function OrderConfirmedContent() {
       setDownloadToken(tok)
       sessionStorage.removeItem("invoice_token")
     }
-  }, [clearCart])
+  }, [clearCart, isDirectMode])
 
   return (
     <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg)", padding: "40px 24px" }}>

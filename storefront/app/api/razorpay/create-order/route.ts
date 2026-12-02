@@ -45,6 +45,7 @@ const razorpayOrderSchema = z.object({
     })
   ).min(1, "Cart is empty"),
   expectedTotal: z.number().min(0).optional(),
+  checkoutSource: z.enum(["direct", "cart"]).optional().default("cart"),
 })
 
 export async function POST(request: Request) {
@@ -84,7 +85,15 @@ export async function POST(request: Request) {
       phoneNumber,
       items,
       expectedTotal,
+      checkoutSource,
     } = parsed.data
+
+    if (checkoutSource === "direct" && items.length !== 1) {
+      return NextResponse.json(
+        { error: "Direct checkout must contain exactly one product." },
+        { status: 400 }
+      )
+    }
 
     const verifiedEmail = authSession.user.email.toLowerCase()
 

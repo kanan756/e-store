@@ -433,34 +433,38 @@ export default function ProductDetailClient({ product }: { product: Product }) {
     }
     setColorError("")
     setPlacingOrder(true)
-    for (let i = 0; i < quantity; i++) {
-      addItem({
-        id: productHandle,
-        productId: product.productId || product.id,
-        name: product.name,
-        price: effectivePrice,
-        regularPrice: activeRegularPrice,
-        discountPrice: hasDiscount ? activeDiscountPrice : null,
-        stock: selectedPack?.stock != null ? selectedPack.stock : selectedColor?.stock != null ? selectedColor.stock : product.stock,
-        inStock: product.inStock,
-        imageUrl: product.imageUrl || mediaItems[0]?.url || "",
-        category: product.category,
-        selectedColor: selectedColor
-          ? { id: selectedColor.id, name: selectedColor.name, hex: selectedColor.hex }
-          : null,
-        selectedPack: selectedPack
-          ? {
-              id: selectedPack.id,
-              quantity: selectedPack.quantity,
-              label: selectedPack.label,
-              price: selectedPack.price,
-              discountPrice: selectedPack.discountPrice ?? null,
-            }
-          : null,
-      })
-    }
-    router.push("/checkout")
-  }, [activeDiscountPrice, activeRegularPrice, addItem, availableColors.length, callbackProductUrl, effectivePrice, hasDiscount, mediaItems, product.category, product.id, product.imageUrl, product.inStock, product.name, product.productId, product.stock, productHandle, quantity, router, selectedColor, selectedPack, session])
+    try {
+      sessionStorage.setItem(
+        "claspo_direct_checkout",
+        JSON.stringify({
+          id: productHandle,
+          productId: product.productId || product.id,
+          name: product.name,
+          price: effectivePrice,
+          regularPrice: activeRegularPrice,
+          discountPrice: hasDiscount ? activeDiscountPrice : null,
+          quantity,
+          stock: selectedPack?.stock != null ? selectedPack.stock : selectedColor?.stock != null ? selectedColor.stock : product.stock,
+          inStock: product.inStock,
+          imageUrl: product.imageUrl || mediaItems[0]?.url || "",
+          category: product.category,
+          selectedColor: selectedColor
+            ? { id: selectedColor.id, name: selectedColor.name, hex: selectedColor.hex }
+            : null,
+          selectedPack: selectedPack
+            ? {
+                id: selectedPack.id,
+                quantity: selectedPack.quantity,
+                label: selectedPack.label,
+                price: selectedPack.price,
+                discountPrice: selectedPack.discountPrice ?? null,
+              }
+            : null,
+        })
+      )
+    } catch {}
+    router.push("/checkout?mode=direct")
+  }, [activeDiscountPrice, activeRegularPrice, availableColors.length, callbackProductUrl, effectivePrice, hasDiscount, mediaItems, product.category, product.id, product.imageUrl, product.inStock, product.name, product.productId, product.stock, productHandle, quantity, router, selectedColor, selectedPack, session])
 
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault()
