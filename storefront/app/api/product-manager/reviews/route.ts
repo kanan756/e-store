@@ -45,12 +45,12 @@ export async function GET(request: Request) {
     if (search) {
       filtered = filtered.filter(
         (r) =>
-          r.productName.toLowerCase().includes(search) ||
-          r.reviewerName.toLowerCase().includes(search) ||
-          r.reviewerEmail.toLowerCase().includes(search) ||
-          r.title.toLowerCase().includes(search) ||
-          r.description.toLowerCase().includes(search) ||
-          r.orderId.toLowerCase().includes(search)
+          (r.productName ?? "").toLowerCase().includes(search) ||
+          (r.reviewerName ?? "").toLowerCase().includes(search) ||
+          (r.reviewerEmail ?? "").toLowerCase().includes(search) ||
+          (r.title ?? "").toLowerCase().includes(search) ||
+          (r.description ?? "").toLowerCase().includes(search) ||
+          (r.orderId ?? "").toLowerCase().includes(search)
       )
     }
 

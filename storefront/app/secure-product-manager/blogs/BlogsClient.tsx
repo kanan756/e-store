@@ -251,7 +251,7 @@ export default function BlogsClient() {
       {!loading && error && (
         <div className="pm-alert pm-alert-error">
           {error}{" "}
-          <button onClick={fetchBlogs} className="pm-btn pm-btn-secondary" style={{ marginLeft: 12, padding: "6px 12px", fontSize: 13 }}>
+          <button onClick={() => void fetchBlogs(pagination.page, statusFilter, searchQuery)} className="pm-btn pm-btn-secondary" style={{ marginLeft: 12, padding: "6px 12px", fontSize: 13 }}>
             Retry
           </button>
         </div>
