@@ -129,7 +129,11 @@ export async function bookOrderWithDelhiveryIfNeeded(params: {
 
     if (!booking.success || !booking.awbNumber) {
       const errMsg = booking.error || "Delhivery shipment booking failed."
-      await saveOrderBookingFailure({ orderId: order.orderId, errorMessage: errMsg })
+      await saveOrderBookingFailure({
+        orderId: order.orderId,
+        errorMessage: errMsg,
+        changedBy: params.changedBy,
+      })
       return { success: false, error: errMsg }
     }
 

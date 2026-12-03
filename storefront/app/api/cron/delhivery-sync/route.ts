@@ -10,11 +10,13 @@ export async function GET(request: Request) {
   const hasValidCronAuth =
     Boolean(cronSecret) && authHeader === `Bearer ${cronSecret}`
 
+  let pmSessionEmail: string | undefined
   if (!hasValidCronAuth) {
     const pmSession = await getProductManagerSession()
     if (!pmSession) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
+    pmSessionEmail = pmSession.email
   }
 
   try {
@@ -57,6 +59,7 @@ export async function GET(request: Request) {
         isCancelled: c.isCancelled,
         isRto: c.isRto,
         source: "cron",
+        initiatorEmail: pmSessionEmail,
       })
 
       if (!applied.duplicateEvent) {

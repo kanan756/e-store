@@ -49,6 +49,7 @@ export async function POST(
     isCancelled: c.isCancelled,
     isRto: c.isRto,
     source: "manual",
+    initiatorEmail: session.email,
   })
 
   if (

@@ -4352,7 +4352,14 @@ export async function getShipmentEvents(orderId?: string): Promise<ShipmentEvent
   }
 }
 
+const ALLOWED_SHIPMENT_EVENT_SOURCE = "info@claspo.store"
+
+export function isAllowedShipmentEventSource(source?: string | null): boolean {
+  return (source ?? "").trim().toLowerCase() === ALLOWED_SHIPMENT_EVENT_SOURCE
+}
+
 export async function appendShipmentEvent(event: Omit<ShipmentEventRecord, "rowIndex" | "createdAt">): Promise<void> {
+  if (!isAllowedShipmentEventSource(event.source)) return
   if (!isSheetsConfigured()) return
   try {
     await ensureAllSheetsInitialized()
@@ -4375,7 +4382,7 @@ export async function appendShipmentEvent(event: Omit<ShipmentEventRecord, "rowI
           event.eventLocation,
           event.instructions,
           event.eventTimestamp,
-          event.source,
+          ALLOWED_SHIPMENT_EVENT_SOURCE,
           now,
         ]],
       },
@@ -4464,6 +4471,7 @@ export async function saveOrderShipmentBooking(params: {
 export async function saveOrderBookingFailure(params: {
   orderId: string
   errorMessage: string
+  changedBy?: string
 }): Promise<void> {
   await ensureAllSheetsInitialized()
   invalidateOrdersCache()
@@ -4497,7 +4505,7 @@ export async function saveOrderBookingFailure(params: {
     eventLocation: "",
     instructions: params.errorMessage.slice(0, 500),
     eventTimestamp: now,
-    source: "Delhivery One",
+    source: params.changedBy || "Delhivery One",
   })
 
   invalidateOrdersCache()
@@ -4516,6 +4524,7 @@ export async function applyDelhiveryTrackingEvent(params: {
   isCancelled?: boolean
   isRto?: boolean
   source: "webhook" | "cron" | "manual"
+  initiatorEmail?: string
 }): Promise<{
   matched: boolean
   orderId?: string
@@ -4645,6 +4654,8 @@ export async function applyDelhiveryTrackingEvent(params: {
       },
     })
 
+    const eventSource = params.initiatorEmail?.trim() || `delhivery_${params.source}`
+
     await appendShipmentEvent({
       eventId: `SHP-TRK-${match.orderId}-${Date.now()}`,
       orderId: match.orderId,
@@ -4654,7 +4665,7 @@ export async function applyDelhiveryTrackingEvent(params: {
       eventLocation: params.eventLocation || "",
       instructions: params.instructions || "",
       eventTimestamp: eventTs,
-      source: `delhivery_${params.source}`,
+      source: eventSource,
     })
 
     if (nextOrderStatus !== currentOrderStatus) {
