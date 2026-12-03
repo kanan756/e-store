@@ -52,7 +52,7 @@ interface OrderTrackingClientProps {
 }
 
 const ALL_TRACKED_STATUSES =
-  "Accepted,Rejected,Packing,Ready to Ship,Shipping,Collected by Customer,Delivered,Cancelled"
+  "Accepted,Rejected,Packing,Ready to Ship,Shipping,Collected by Customer,Delivered,Cancelled,Processing,Pending"
 
 export default function OrderTrackingClient({
   initialOrders,
@@ -153,10 +153,8 @@ export default function OrderTrackingClient({
       Rejected: statusCounts["Rejected"] || 0,
       All: 0,
     }
-    for (const [st, c] of Object.entries(statusCounts)) {
-      if (st !== "Pending") {
-        counts.All += c
-      }
+    for (const c of Object.values(statusCounts)) {
+      counts.All += c
     }
     return counts
   }, [statusCounts])
@@ -306,15 +304,6 @@ export default function OrderTrackingClient({
           <p style={{ fontSize: 14, color: "#6B7280", margin: 0 }}>
             Manage the fulfillment sequence from order acceptance through packing, shipping, and collection.
           </p>
-        </div>
-        <div>
-          <Link
-            href="/secure-product-manager/orders"
-            className="pm-btn pm-btn-secondary"
-            style={{ fontSize: 13, fontWeight: 700 }}
-          >
-            ← Back to All Orders
-          </Link>
         </div>
       </div>
 

@@ -203,7 +203,7 @@ export async function POST(request: Request) {
       amount: Number(totalAmount) || 0,
       paymentMethod: "Razorpay",
       paymentStatus: "Paid",
-      orderStatus: "Pending",
+      orderStatus: "Accepted",
       paymentId: razorpay_payment_id,
       deliveryPincode: deliveryPincode || undefined,
       shippingProvider: shippingProvider || "Delhivery",
@@ -217,7 +217,7 @@ export async function POST(request: Request) {
       historyId: `HST-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       orderId,
       previousStatus: "Created",
-      newStatus: "Pending",
+      newStatus: "Accepted",
       changedAt: new Date().toISOString(),
       changedBy: email || authSession.user.email,
       remarks: `Paid via Razorpay (Payment ID: ${razorpay_payment_id})`,
@@ -227,7 +227,7 @@ export async function POST(request: Request) {
     revalidatePath("/")
     revalidatePath("/products")
     revalidatePath("/shop")
-    revalidatePath("/secure-product-manager/orders")
+    revalidatePath("/secure-product-manager/order-tracking")
     for (const updated of deductionResult.updatedProducts) {
       if (updated.handle) {
         revalidatePath(`/products/${updated.handle}`)

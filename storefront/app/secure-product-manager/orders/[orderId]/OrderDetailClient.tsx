@@ -199,7 +199,7 @@ export default function OrderDetailClient({
       <div style={{ marginBottom: 20 }}>
         <div style={{ display: "flex", gap: 14, alignItems: "center", marginBottom: 12 }}>
           <Link
-            href="/secure-product-manager/orders"
+            href="/secure-product-manager/order-tracking"
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -210,7 +210,7 @@ export default function OrderDetailClient({
               textDecoration: "none",
             }}
           >
-            ← Orders List
+            ← Order Tracking
           </Link>
           <span style={{ color: "#D1D5DB" }}>|</span>
           <Link

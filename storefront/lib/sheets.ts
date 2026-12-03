@@ -1158,7 +1158,6 @@ export function invalidateOrdersCache() {
 
 // ── Order Tracking & Lifecycle Constants ──────────────────────────────────────
 export const ORDER_LIFECYCLE_SEQUENCE = [
-  "Pending",
   "Accepted",
   "Packing",
   "Ready to Ship",
@@ -1485,9 +1484,11 @@ export async function appendOrder(orderData: {
   const discount = orderData.discount ?? 0
   const paymentMethod = orderData.paymentMethod || "Razorpay"
   const paymentStatus = orderData.paymentStatus || "Paid"
-  const orderStatus = orderData.orderStatus || "Pending"
+  const orderStatus =
+    orderData.orderStatus || (paymentStatus === "Paid" ? "Accepted" : "Processing")
   const transactionId = orderData.transactionId || orderData.paymentId || ""
   const now = new Date().toISOString()
+  const acceptedAt = orderStatus === "Accepted" ? now : ""
 
   const orderRecord: Order = {
     orderId,
@@ -1554,7 +1555,7 @@ export async function appendOrder(orderData: {
           orderRecord.transactionId,
           orderRecord.createdAt,
           orderRecord.updatedAt,
-          "", // acceptedAt
+          acceptedAt, // acceptedAt
           "", // rejectedAt
           "", // rejectionReason
           "", // packingAt
@@ -1562,7 +1563,7 @@ export async function appendOrder(orderData: {
           "", // shippingAt
           "", // collectedAt
           now, // lastStatusUpdatedAt
-          "Customer", // lastStatusUpdatedBy
+          orderStatus === "Accepted" ? "System (Payment Verified)" : "Customer", // lastStatusUpdatedBy
           orderRecord.deliveryPincode || "",
           orderRecord.shippingProvider || "Delhivery",
           orderRecord.shipmentActualWeight != null ? orderRecord.shipmentActualWeight : "",
@@ -1594,10 +1595,12 @@ export async function appendOrder(orderData: {
     historyId: `HST-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     orderId: orderRecord.orderId,
     previousStatus: "None",
-    newStatus: "Pending",
+    newStatus: orderStatus,
     changedAt: now,
-    changedBy: orderRecord.customerName || "Customer",
-    remarks: "Customer placed order",
+    changedBy: orderStatus === "Accepted" ? "System (Payment Verified)" : (orderRecord.customerName || "Customer"),
+    remarks: orderStatus === "Accepted"
+      ? "Order placed and automatically accepted upon verified payment"
+      : "Customer placed order",
   }).catch(() => {})
 
   if (resolvedUserId) {
@@ -1614,7 +1617,8 @@ export async function appendOrder(orderData: {
 function mapOrderRow(r: any[], rowIndex: number): Order {
   const orderId = r[0] ?? ""
   const transactionId = r[15] ?? ""
-  const orderStatus = (r[14] ?? "").trim() || "Pending"
+  const paymentStatus = (r[13] ?? "").trim()
+  const orderStatus = (r[14] ?? "").trim() || (paymentStatus === "Paid" ? "Accepted" : "Processing")
   const totalAmount = Number(r[11]) || 0
   return {
     rowIndex,

@@ -12,7 +12,6 @@ interface OrderTimelineProps {
 }
 
 const LIFECYCLE_ORDER = [
-  "Pending",
   "Accepted",
   "Packing",
   "Ready to Ship",

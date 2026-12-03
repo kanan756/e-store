@@ -22,7 +22,10 @@ export async function POST(request: Request) {
       process.env.RAZORPAY_KEY_SECRET ||
       ""
 
-    if (signature && webhookSecret) {
+    if (webhookSecret) {
+      if (!signature) {
+        return NextResponse.json({ error: "Missing webhook signature" }, { status: 400 })
+      }
       const expectedSignature = crypto
         .createHmac("sha256", webhookSecret)
         .update(rawBody)
@@ -69,7 +72,7 @@ export async function POST(request: Request) {
         amount,
         paymentMethod: "Razorpay",
         paymentStatus: "Paid",
-        orderStatus: "Pending",
+        orderStatus: "Accepted",
         paymentId,
         deliveryPincode: notes.deliveryPincode || undefined,
       })
@@ -78,7 +81,7 @@ export async function POST(request: Request) {
         historyId: `HST-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         orderId,
         previousStatus: "Created",
-        newStatus: "Pending",
+        newStatus: "Accepted",
         changedAt: new Date().toISOString(),
         changedBy: customerEmail,
         remarks: `Order recorded via Razorpay Webhook (${paymentId})`,
@@ -86,7 +89,7 @@ export async function POST(request: Request) {
 
       revalidatePath("/")
       revalidatePath("/shop")
-      revalidatePath("/secure-product-manager/orders")
+      revalidatePath("/secure-product-manager/order-tracking")
 
       try {
         const { sendOrderConfirmationEmail } = await import("@/lib/email")
