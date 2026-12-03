@@ -16,6 +16,47 @@ interface DashboardClientProps {
   initialProducts: Product[]
 }
 
+function parseValidStockCount(val: unknown): number | null {
+  if (val === undefined || val === null || val === "") return null
+  const num = Number(val)
+  if (!Number.isFinite(num)) return null
+  return Math.max(0, Math.floor(num))
+}
+
+function getAggregatedProductStock(product: Product): {
+  totalActiveStock: number
+  totalPassiveStock: number
+  packCount: number
+} {
+  const rawPacks = Array.isArray(product.packOptions) ? product.packOptions : []
+  const seenPackKeys = new Set<string>()
+  const uniqueValidPacks = rawPacks.filter((pack) => {
+    if (!pack || typeof pack !== "object") return false
+    const key = (pack.id || `${pack.quantity}-${pack.label || ""}`).trim()
+    if (!key || seenPackKeys.has(key)) return false
+    seenPackKeys.add(key)
+    return true
+  })
+
+  const hasPackStock = uniqueValidPacks.some(
+    (pack) => parseValidStockCount(pack.activeStock) !== null || parseValidStockCount(pack.stock) !== null
+  )
+
+  if (uniqueValidPacks.length > 0 && hasPackStock) {
+    let totalActiveStock = 0
+    let totalPassiveStock = 0
+    for (const pack of uniqueValidPacks) {
+      totalActiveStock += parseValidStockCount(pack.activeStock) ?? 0
+      totalPassiveStock += parseValidStockCount(pack.stock) ?? 0
+    }
+    return { totalActiveStock, totalPassiveStock, packCount: uniqueValidPacks.length }
+  }
+
+  const baseActive = parseValidStockCount(product.activeStock) ?? parseValidStockCount(product.stock) ?? 0
+  const basePassive = parseValidStockCount(product.stock) ?? 0
+  return { totalActiveStock: baseActive, totalPassiveStock: basePassive, packCount: uniqueValidPacks.length }
+}
+
 export default function DashboardClient({
   initialMetrics,
   initialProducts,
@@ -27,16 +68,21 @@ export default function DashboardClient({
   const [showConfirmModal, setShowConfirmModal] = useState<string | null>(null)
   const [actionSuccess, setActionSuccess] = useState("")
 
-  // Filtered products
+  // Deduplicate by product ID and apply search filter
   const filteredProducts = useMemo(() => {
+    const seenIds = new Set<string>()
+    const q = searchTerm.toLowerCase()
     return products.filter((p) => {
-      const matchesSearch =
-        !searchTerm ||
-        p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.sku && p.sku.toLowerCase().includes(searchTerm.toLowerCase()))
+      const pid = (p.productId || p.id || "").trim()
+      if (!pid || seenIds.has(pid)) return false
+      seenIds.add(pid)
 
-      return matchesSearch
+      return (
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        pid.toLowerCase().includes(q) ||
+        (p.sku && p.sku.toLowerCase().includes(q))
+      )
     })
   }, [products, searchTerm])
 
@@ -230,8 +276,8 @@ export default function DashboardClient({
                   <th style={{ width: 64 }}>Preview</th>
                   <th>Product</th>
                   <th>Pricing</th>
-                  <th>Active Stock</th>
-                  <th>Passive Stock</th>
+                  <th>Total Active Stock</th>
+                  <th>Total Passive Stock</th>
                   <th>Status</th>
                   <th>Media</th>
                   <th style={{ textAlign: "right" }}>Actions</th>
@@ -242,7 +288,8 @@ export default function DashboardClient({
                   const imageCount = (p.additionalImages?.length || 0) + (p.primaryImage ? 1 : 0)
                   const videoCount = (p.additionalVideos?.length || 0) + (p.primaryVideo ? 1 : 0)
                   const isInactive = p.status === "Inactive"
-                  const isOutOfStock = (p.stock ?? 0) <= 0
+                  const { totalActiveStock, totalPassiveStock, packCount } = getAggregatedProductStock(p)
+                  const isOutOfStock = totalPassiveStock <= 0
 
                   return (
                     <tr key={p.id} style={{ opacity: isInactive ? 0.65 : 1 }}>
@@ -301,16 +348,16 @@ export default function DashboardClient({
 
                       <td>
                         <div style={{ fontWeight: 700, color: "#1F2937" }}>
-                          {p.activeStock ?? p.stock ?? 0} units
+                          {totalActiveStock} units
                         </div>
                         <div style={{ fontSize: 11, color: "#6B7280" }}>
-                          Physical
+                          {packCount > 0 ? `Across ${packCount} packs` : "Physical"}
                         </div>
                       </td>
 
                       <td>
-                        <div style={{ fontWeight: 700, color: isOutOfStock ? "#DC2626" : (p.stock ?? 0) <= 10 ? "#D97706" : "#059669" }}>
-                          {p.stock ?? 0} units
+                        <div style={{ fontWeight: 700, color: isOutOfStock ? "#DC2626" : totalPassiveStock <= 10 ? "#D97706" : "#059669" }}>
+                          {totalPassiveStock} units
                         </div>
                         {isOutOfStock ? (
                           <span style={{ fontSize: 11, color: "#DC2626", fontWeight: 700 }}>
@@ -386,7 +433,8 @@ export default function DashboardClient({
                 const imageCount = (p.additionalImages?.length || 0) + (p.primaryImage ? 1 : 0)
                 const videoCount = (p.additionalVideos?.length || 0) + (p.primaryVideo ? 1 : 0)
                 const isInactive = p.status === "Inactive"
-                const isOutOfStock = (p.stock ?? 0) <= 0
+                const { totalActiveStock, totalPassiveStock } = getAggregatedProductStock(p)
+                const isOutOfStock = totalPassiveStock <= 0
 
                 return (
                   <div
@@ -460,10 +508,10 @@ export default function DashboardClient({
                       </div>
                       <div style={{ textAlign: "right" }}>
                         <div style={{ fontSize: 12, color: "#4B5563" }}>
-                          Active: <strong>{p.activeStock ?? p.stock ?? 0}</strong>
+                          Total Active: <strong>{totalActiveStock}</strong>
                         </div>
                         <div style={{ fontWeight: 700, color: isOutOfStock ? "#DC2626" : "#059669" }}>
-                          {isOutOfStock ? "Passive: 0 (Out of Stock)" : `Passive: ${p.stock ?? 0}`}
+                          {isOutOfStock ? "Total Passive: 0 (Out of Stock)" : `Total Passive: ${totalPassiveStock}`}
                         </div>
                       </div>
                     </div>
