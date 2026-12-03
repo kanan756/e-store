@@ -47,7 +47,7 @@ const PLATFORMS = [
     name: "Amazon",
     badge: "Prime Storefront",
     desc: "Order CLASPO home storage, bathroom filtration, and automotive care essentials with seamless delivery.",
-    href: "https://amazon.com",
+    href: "https://www.amazon.in/stores/Clapso/page/2A8EA4D7-0756-4B55-836C-995DC063DAFC?lp_asin=B0H7K3BB4M&ref_=ast_bln&store_ref=bl_ast_dp_brandlogo_sto",
     logo: <AmazonLogo />,
   },
   {
