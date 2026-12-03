@@ -66,7 +66,7 @@ const CUSTOMER_SUPPORT = [
   { label: "Contact Us", href: "/contact" },
   { label: "Track Order", href: "/track-order" },
   { label: "Shipping Information", href: "/terms" },
-  { label: "Return & Refund Policy", href: "/terms" },
+  { label: "Return & Refund Policy", href: "/return-policy" },
   { label: "Privacy Policy", href: "/privacy" },
   { label: "Terms & Conditions", href: "/terms" },
 ]
