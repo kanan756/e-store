@@ -1329,7 +1329,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                   </div>
                 )}
 
-                <div className="pm-2col" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+                <div className="pm-2col" style={{ gap: 12, marginBottom: 12 }}>
                   <div>
                     <label className="pm-label">Colour Name *</label>
                     <input
@@ -1377,7 +1377,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                   </div>
                 </div>
 
-                <div className="pm-2col" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
+                <div className="pm-2col" style={{ gap: 12, marginBottom: 14 }}>
                   <div>
                     <label className="pm-label">Availability Status</label>
                     <select
@@ -1595,7 +1595,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                   marginBottom: packOptions.length > 0 ? 18 : 0,
                 }}
               >
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
+                <div className="pm-2col" style={{ gap: 12, marginBottom: 12 }}>
                   <div>
                     <label className="pm-label">Quantity (Units in Pack) *</label>
                     <input
@@ -1696,7 +1696,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                   <p style={{ fontSize: 11.5, color: "#6B7280", margin: "0 0 10px" }}>
                     Set exact box size & weight for this pack for Delhivery shipping. Leave blank to use the default product dimensions.
                   </p>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 10 }}>
+                  <div className="pm-3col" style={{ gap: 10, marginBottom: 10 }}>
                     <div>
                       <label className="pm-label" style={{ fontSize: 11.5 }}>Length (cm)</label>
                       <input
@@ -1734,7 +1734,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                       />
                     </div>
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 10 }}>
+                  <div className="pm-2col-wide" style={{ gap: 10 }}>
                     <div>
                       <label className="pm-label" style={{ fontSize: 11.5 }}>Pack Weight</label>
                       <input

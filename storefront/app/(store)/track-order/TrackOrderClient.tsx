@@ -7,6 +7,8 @@ import Link from "next/link"
 import type { Order, OrderStatusHistoryItem, ReturnRequestRecord } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
 import ClaspoLoader from "@/components/ClaspoLoader"
+import PaginationControls from "@/components/PaginationControls"
+import { buildPaginationMeta, type PaginationMeta } from "@/lib/pagination"
 
 // Types for Customer Order display
 interface EnrichedCustomerOrder extends Order {
@@ -709,6 +711,9 @@ function OrderCard({
 export default function TrackOrderClient() {
   const { data: session, status } = useSession()
   const [orders, setOrders] = useState<EnrichedCustomerOrder[]>([])
+  const [ordersPagination, setOrdersPagination] = useState<PaginationMeta>(() =>
+    buildPaginationMeta(0, 1, 10)
+  )
   const [returns, setReturns] = useState<ReturnRequestRecord[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
@@ -725,18 +730,22 @@ export default function TrackOrderClient() {
   const [returnError, setReturnError] = useState("")
   const [returnSuccess, setReturnSuccess] = useState("")
 
-  const loadOrdersAndReturns = useCallback(async () => {
+  const loadOrdersAndReturns = useCallback(async (targetPage = 1) => {
     if (!session?.user?.email) return
     setLoading(true)
     setError("")
     try {
       const [ordersRes, returnsRes] = await Promise.all([
-        fetch(`/api/orders?email=${encodeURIComponent(session.user.email)}`, { cache: "no-store" }),
-        fetch("/api/returns", { cache: "no-store" }),
+        fetch(
+          `/api/orders?email=${encodeURIComponent(session.user.email)}&page=${targetPage}&limit=10`,
+          { cache: "no-store" }
+        ),
+        fetch("/api/returns?page=1&limit=50", { cache: "no-store" }),
       ])
       const ordersData = await ordersRes.json()
       const returnsData = returnsRes.ok ? await returnsRes.json() : { returns: [] }
       setOrders(ordersData.orders ?? [])
+      if (ordersData.pagination) setOrdersPagination(ordersData.pagination)
       setReturns(returnsData.returns ?? [])
     } catch {
       setError("Failed to load your orders. Please try again.")
@@ -1020,7 +1029,7 @@ export default function TrackOrderClient() {
               <div style={{ display: "grid", gap: 18 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
                   <div style={{ fontSize: 13, color: "#6B7280", fontWeight: 600 }}>
-                    Showing {orders.length} order{orders.length !== 1 ? "s" : ""}
+                    Showing {ordersPagination.startIndex}–{ordersPagination.endIndex} of {ordersPagination.total} order{ordersPagination.total !== 1 ? "s" : ""}
                   </div>
                   <Link href="/wallet" style={{ fontSize: 13, fontWeight: 700, color: "#F36B12", textDecoration: "none" }}>
                     CLASPO Wallet &amp; Credits →
@@ -1031,7 +1040,7 @@ export default function TrackOrderClient() {
                     {returnSuccess}
                   </div>
                 )}
-                {[...orders].reverse().map((order) => (
+                {orders.map((order) => (
                   <OrderCard
                     key={order.orderId}
                     order={order}
@@ -1039,6 +1048,14 @@ export default function TrackOrderClient() {
                     onOpenReturn={openReturnModal}
                   />
                 ))}
+                <div style={{ borderRadius: 12, overflow: "hidden", border: "1px solid #E5E7EB" }}>
+                  <PaginationControls
+                    pagination={ordersPagination}
+                    loading={loading}
+                    itemLabel="orders"
+                    onPageChange={(nextPage) => void loadOrdersAndReturns(nextPage)}
+                  />
+                </div>
               </div>
             )}
           </div>

@@ -1,8 +1,10 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useEffect, useRef, useCallback } from "react"
 import Link from "next/link"
 import type { ManagerReviewEntry, ManagerReviewsPayload } from "@/lib/sheets"
+import type { PaginationMeta } from "@/lib/pagination"
+import PaginationControls from "@/components/PaginationControls"
 
 function formatReviewDateTime(iso?: string): string {
   if (!iso) return "Date not recorded"
@@ -19,10 +21,13 @@ function formatReviewDateTime(iso?: string): string {
 
 export default function ReviewsClient({
   initialPayload,
+  initialPagination,
 }: {
   initialPayload: ManagerReviewsPayload
+  initialPagination: PaginationMeta
 }) {
   const [payload, setPayload] = useState<ManagerReviewsPayload>(initialPayload)
+  const [pagination, setPagination] = useState<PaginationMeta>(initialPagination)
   const [selectedProductId, setSelectedProductId] = useState<string>("")
   const [ratingFilter, setRatingFilter] = useState<string>("all")
   const [verifiedFilter, setVerifiedFilter] = useState<"all" | "verified" | "curated">("all")
@@ -32,40 +37,75 @@ export default function ReviewsClient({
   const [toast, setToast] = useState("")
   const [confirmDelete, setConfirmDelete] = useState<ManagerReviewEntry | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const isFirstRender = useRef(true)
 
-  const refreshReviews = async (productIdOverride?: string) => {
-    const pid = productIdOverride !== undefined ? productIdOverride : selectedProductId
-    setLoading(true)
-    setError("")
-    try {
-      const qs = pid ? `?productId=${encodeURIComponent(pid)}` : ""
-      const res = await fetch(`/api/product-manager/reviews${qs}`, {
-        cache: "no-store",
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to load product reviews.")
+  const refreshReviews = useCallback(
+    async (
+      targetPage = 1,
+      productIdOverride?: string,
+      ratingOverride?: string,
+      verifiedOverride?: "all" | "verified" | "curated",
+      searchOverride?: string
+    ) => {
+      const pid = productIdOverride !== undefined ? productIdOverride : selectedProductId
+      const rating = ratingOverride !== undefined ? ratingOverride : ratingFilter
+      const verified = verifiedOverride !== undefined ? verifiedOverride : verifiedFilter
+      const search = searchOverride !== undefined ? searchOverride : searchQuery
+
+      setLoading(true)
+      setError("")
+      try {
+        const params = new URLSearchParams({
+          page: String(targetPage),
+          limit: "10",
+        })
+        if (pid) params.set("productId", pid)
+        if (rating !== "all") params.set("rating", rating)
+        if (verified !== "all") params.set("verified", verified)
+        if (search.trim()) params.set("search", search.trim())
+
+        const res = await fetch(`/api/product-manager/reviews?${params.toString()}`, {
+          cache: "no-store",
+        })
+        const data = await res.json()
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to load product reviews.")
+        }
+        setPayload({
+          reviews: data.reviews ?? [],
+          productOptions: data.productOptions ?? [],
+          stats: data.stats ?? {
+            totalReviews: 0,
+            verifiedReviews: 0,
+            averageRating: 0,
+            reviewedProductsCount: 0,
+          },
+        })
+        if (data.pagination) {
+          setPagination(data.pagination)
+        }
+      } catch (err: any) {
+        setError(err?.message || "Failed to refresh reviews from Google Sheets.")
+      } finally {
+        setLoading(false)
       }
-      setPayload({
-        reviews: data.reviews ?? [],
-        productOptions: data.productOptions ?? [],
-        stats: data.stats ?? {
-          totalReviews: 0,
-          verifiedReviews: 0,
-          averageRating: 0,
-          reviewedProductsCount: 0,
-        },
-      })
-    } catch (err: any) {
-      setError(err?.message || "Failed to refresh reviews from Google Sheets.")
-    } finally {
-      setLoading(false)
-    }
-  }
+    },
+    [selectedProductId, ratingFilter, verifiedFilter, searchQuery]
+  )
 
-  const handleProductChange = async (nextProductId: string) => {
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false
+      return
+    }
+    const timer = setTimeout(() => {
+      void refreshReviews(1, selectedProductId, ratingFilter, verifiedFilter, searchQuery)
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [selectedProductId, ratingFilter, verifiedFilter, searchQuery, refreshReviews])
+
+  const handleProductChange = (nextProductId: string) => {
     setSelectedProductId(nextProductId)
-    await refreshReviews(nextProductId)
   }
 
   const handleDeleteReview = async () => {
@@ -84,7 +124,7 @@ export default function ReviewsClient({
       setConfirmDelete(null)
       setToast("Review removed from Google Sheets.")
       setTimeout(() => setToast(""), 3500)
-      await refreshReviews(selectedProductId)
+      await refreshReviews(pagination.page, selectedProductId, ratingFilter, verifiedFilter, searchQuery)
     } catch (err: any) {
       setError(err?.message || "Unable to delete review.")
     } finally {
@@ -92,31 +132,7 @@ export default function ReviewsClient({
     }
   }
 
-  const visibleReviews = useMemo(() => {
-    return payload.reviews.filter((rev) => {
-      if (selectedProductId && rev.productId !== selectedProductId) return false
-      if (ratingFilter !== "all" && rev.rating !== Number(ratingFilter)) return false
-      if (verifiedFilter === "verified" && !rev.verified) return false
-      if (verifiedFilter === "curated" && rev.verified) return false
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim()
-        const haystack = [
-          rev.productName,
-          rev.productId,
-          rev.productSku,
-          rev.reviewerName,
-          rev.reviewerEmail || "",
-          rev.orderId || "",
-          rev.title,
-          rev.description,
-        ]
-          .join(" ")
-          .toLowerCase()
-        if (!haystack.includes(q)) return false
-      }
-      return true
-    })
-  }, [payload.reviews, selectedProductId, ratingFilter, verifiedFilter, searchQuery])
+  const visibleReviews = payload.reviews
 
   return (
     <div>
@@ -487,6 +503,17 @@ export default function ReviewsClient({
               </div>
             </article>
           ))}
+
+          <div className="pm-card" style={{ overflow: "hidden" }}>
+            <PaginationControls
+              pagination={pagination}
+              loading={loading}
+              itemLabel="reviews"
+              onPageChange={(nextPage) =>
+                refreshReviews(nextPage, selectedProductId, ratingFilter, verifiedFilter, searchQuery)
+              }
+            />
+          </div>
         </div>
       )}
 

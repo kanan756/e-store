@@ -167,7 +167,7 @@ export default function BlogForm({ mode, initial }: BlogFormProps) {
       {error && <div className="pm-alert pm-alert-error" style={{ marginBottom: 20 }}>{error}</div>}
       {success && <div className="pm-alert pm-alert-success" style={{ marginBottom: 20 }}>{success}</div>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr min(360px, 100%)", gap: 24, alignItems: "start" }}>
+      <div className="pm-form-grid">
         {/* Left column – content */}
         <div className="pm-card" style={{ padding: 26, display: "flex", flexDirection: "column", gap: 20 }}>
           {/* Title */}

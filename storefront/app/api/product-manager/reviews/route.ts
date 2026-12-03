@@ -8,6 +8,7 @@ import {
   invalidateProductsCache,
   updateProductById,
 } from "@/lib/sheets"
+import { paginateItems, parsePaginationParams, sortByDateDesc } from "@/lib/pagination"
 
 export const dynamic = "force-dynamic"
 
@@ -20,15 +21,47 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const productId = searchParams.get("productId")?.trim() || undefined
+    const ratingFilter = searchParams.get("rating")?.trim() || "all"
+    const verifiedFilter = searchParams.get("verified")?.trim() || "all"
+    const search = searchParams.get("search")?.trim().toLowerCase() || ""
+    const { page, limit } = parsePaginationParams(searchParams, 10)
 
     invalidateProductsCache()
     const products = await getProducts(true)
     const payload = buildProductManagerReviewsData(products, productId)
 
+    let filtered = sortByDateDesc(payload.reviews, (r) => r.createdAt)
+    if (ratingFilter !== "all") {
+      const targetRating = Number(ratingFilter)
+      if (Number.isFinite(targetRating)) {
+        filtered = filtered.filter((r) => r.rating === targetRating)
+      }
+    }
+    if (verifiedFilter === "verified") {
+      filtered = filtered.filter((r) => Boolean(r.verified))
+    } else if (verifiedFilter === "curated") {
+      filtered = filtered.filter((r) => !r.verified)
+    }
+    if (search) {
+      filtered = filtered.filter(
+        (r) =>
+          r.productName.toLowerCase().includes(search) ||
+          r.reviewerName.toLowerCase().includes(search) ||
+          r.reviewerEmail.toLowerCase().includes(search) ||
+          r.title.toLowerCase().includes(search) ||
+          r.description.toLowerCase().includes(search) ||
+          r.orderId.toLowerCase().includes(search)
+      )
+    }
+
+    const { items: paginated, pagination } = paginateItems(filtered, page, limit)
+
     return NextResponse.json(
       {
         success: true,
         ...payload,
+        reviews: paginated,
+        pagination,
       },
       {
         headers: {

@@ -1,8 +1,10 @@
 "use client"
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, useEffect, useRef, useCallback } from "react"
 import Link from "next/link"
 import type { Order } from "@/lib/sheets"
+import type { PaginationMeta } from "@/lib/pagination"
+import PaginationControls from "@/components/PaginationControls"
 import { formatPrice } from "@/lib/format"
 import {
   countOrderProducts,
@@ -26,14 +28,20 @@ const ALL_STATUSES = [
 
 interface OrdersClientProps {
   initialOrders: Order[]
+  initialPagination: PaginationMeta
+  initialStatusCounts: Record<string, number>
 }
 
-export default function OrdersClient({ initialOrders }: OrdersClientProps) {
-  const [orders, setOrders] = useState<Order[]>(() =>
-    [...initialOrders].sort(
-      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-    )
-  )
+export default function OrdersClient({
+  initialOrders,
+  initialPagination,
+  initialStatusCounts,
+}: OrdersClientProps) {
+  const [orders, setOrders] = useState<Order[]>(initialOrders)
+  const [pagination, setPagination] = useState<PaginationMeta>(initialPagination)
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>(initialStatusCounts)
+  const [page, setPage] = useState(initialPagination.page)
+  const [loadingPage, setLoadingPage] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState("All")
   const [processingId, setProcessingId] = useState<string | null>(null)
@@ -41,48 +49,86 @@ export default function OrdersClient({ initialOrders }: OrdersClientProps) {
   const [rejectionReason, setRejectionReason] = useState("")
   const [refundOnReject, setRefundOnReject] = useState(true)
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null)
+  const isFirstRender = useRef(true)
 
   const showToast = (type: "success" | "error", message: string) => {
     setToast({ type, message })
     setTimeout(() => setToast(null), 5000)
   }
 
+  const fetchOrdersPage = useCallback(async (targetPage: number, search: string, status: string) => {
+    setLoadingPage(true)
+    try {
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: "10",
+      })
+      if (search.trim()) params.set("search", search.trim())
+      if (status && status !== "All") params.set("status", status)
+
+      const res = await fetch(`/api/product-manager/orders?${params.toString()}`, {
+        cache: "no-store",
+      })
+      const data = await res.json()
+      if (res.ok && Array.isArray(data.orders)) {
+        setOrders(data.orders)
+        if (data.pagination) {
+          setPagination({
+            ...data.pagination,
+            startIndex:
+              data.pagination.total === 0
+                ? 0
+                : (data.pagination.page - 1) * data.pagination.limit + 1,
+            endIndex: Math.min(
+              data.pagination.page * data.pagination.limit,
+              data.pagination.total
+            ),
+          })
+          setPage(data.pagination.page)
+        }
+        if (data.statusCounts) {
+          setStatusCounts(data.statusCounts)
+        }
+      }
+    } catch {
+      showToast("error", "Failed to load orders page.")
+    } finally {
+      setLoadingPage(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false
+      return
+    }
+    const timer = setTimeout(() => {
+      fetchOrdersPage(1, searchTerm, statusFilter)
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [searchTerm, statusFilter, fetchOrdersPage])
+
   const metrics = useMemo(() => {
+    let total = 0
     let pending = 0
     let inFulfillment = 0
     let collected = 0
     let rejected = 0
-    for (const o of orders) {
-      const st = o.orderStatus
-      if (st === "Pending") pending++
+    for (const [st, count] of Object.entries(statusCounts)) {
+      total += count
+      if (st === "Pending") pending += count
       else if (st === "Accepted" || st === "Packing" || st === "Ready to Ship" || st === "Shipping") {
-        inFulfillment++
+        inFulfillment += count
       } else if (st === "Collected by Customer" || st === "Delivered") {
-        collected++
+        collected += count
       } else if (st === "Rejected" || st === "Cancelled") {
-        rejected++
+        rejected += count
       }
     }
-    return { total: orders.length, pending, inFulfillment, collected, rejected }
-  }, [orders])
+    return { total, pending, inFulfillment, collected, rejected }
+  }, [statusCounts])
 
-  const filteredOrders = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase()
-    return orders.filter((o) => {
-      const matchesSearch =
-        !q ||
-        o.orderId.toLowerCase().includes(q) ||
-        o.orderNumber.toLowerCase().includes(q) ||
-        o.customerName.toLowerCase().includes(q) ||
-        o.email.toLowerCase().includes(q)
-
-      const matchesStatus =
-        statusFilter === "All" ||
-        o.orderStatus.toLowerCase() === statusFilter.toLowerCase()
-
-      return matchesSearch && matchesStatus
-    })
-  }, [orders, searchTerm, statusFilter])
+  const filteredOrders = orders
 
   // Status transition handler for lifecycle actions (Accept, Packing, Ready to Ship, Shipping, Collected)
   const handleTransition = async (order: Order, targetStatus: string, remarks?: string) => {
@@ -345,198 +391,378 @@ export default function OrdersClient({ initialOrders }: OrdersClientProps) {
             </p>
           </div>
         ) : (
-          <div className="pm-desktop-table" style={{ overflowX: "auto" }}>
-            <table className="pm-table">
-              <thead>
-                <tr>
-                  <th>Order ID</th>
-                  <th>Customer Name</th>
-                  <th>Customer Email</th>
-                  <th>Order Date</th>
-                  <th>Products</th>
-                  <th>Total Amount</th>
-                  <th>Payment Status</th>
-                  <th>Order Status</th>
-                  <th style={{ textAlign: "right" }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredOrders.map((order) => {
-                  const statusStyle = ORDER_STATUS_STYLES[order.orderStatus] || {
-                    bg: "#F3F4F6",
-                    color: "#374151",
-                    border: "#D1D5DB",
-                  }
-                  const payStyle = PAYMENT_STATUS_STYLES[order.paymentStatus] || {
-                    bg: "#F3F4F6",
-                    color: "#374151",
-                  }
-                  const productCount = countOrderProducts(order)
-                  const isAwaitingAcceptance =
-                    order.orderStatus === "Pending" ||
-                    (order.orderStatus === "Processing" && !order.acceptedAt)
-                  const nextAction =
-                    order.orderStatus === "Processing" && order.acceptedAt
-                      ? NEXT_AVAILABLE_ACTIONS["Accepted"]
-                      : NEXT_AVAILABLE_ACTIONS[order.orderStatus]
-                  const isBusy = processingId === order.orderId
+          <>
+            <div className="pm-desktop-table" style={{ overflowX: "auto" }}>
+              <table className="pm-table">
+                <thead>
+                  <tr>
+                    <th>Order ID</th>
+                    <th>Customer Name</th>
+                    <th>Customer Email</th>
+                    <th>Order Date</th>
+                    <th>Products</th>
+                    <th>Total Amount</th>
+                    <th>Payment Status</th>
+                    <th>Order Status</th>
+                    <th style={{ textAlign: "right" }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredOrders.map((order) => {
+                    const statusStyle = ORDER_STATUS_STYLES[order.orderStatus] || {
+                      bg: "#F3F4F6",
+                      color: "#374151",
+                      border: "#D1D5DB",
+                    }
+                    const payStyle = PAYMENT_STATUS_STYLES[order.paymentStatus] || {
+                      bg: "#F3F4F6",
+                      color: "#374151",
+                    }
+                    const productCount = countOrderProducts(order)
+                    const isAwaitingAcceptance =
+                      order.orderStatus === "Pending" ||
+                      (order.orderStatus === "Processing" && !order.acceptedAt)
+                    const nextAction =
+                      order.orderStatus === "Processing" && order.acceptedAt
+                        ? NEXT_AVAILABLE_ACTIONS["Accepted"]
+                        : NEXT_AVAILABLE_ACTIONS[order.orderStatus]
+                    const isBusy = processingId === order.orderId
 
-                  return (
-                    <tr key={order.orderId}>
-                      <td>
+                    return (
+                      <tr key={order.orderId}>
+                        <td>
+                          <Link
+                            href={`/secure-product-manager/orders/${encodeURIComponent(order.orderId)}`}
+                            style={{
+                              fontWeight: 700,
+                              color: "#F36B12",
+                              textDecoration: "none",
+                              fontSize: 13.5,
+                            }}
+                          >
+                            {order.orderId}
+                          </Link>
+                          {order.orderNumber && (
+                            <div style={{ fontSize: 11.5, color: "#6B7280" }}>
+                              #{order.orderNumber}
+                            </div>
+                          )}
+                        </td>
+
+                        <td style={{ fontWeight: 600, color: "#17191C" }}>
+                          {order.customerName || "—"}
+                        </td>
+
+                        <td style={{ fontSize: 13, color: "#4B5563" }}>{order.email || "—"}</td>
+
+                        <td style={{ fontSize: 12.5, color: "#4B5563", whiteSpace: "nowrap" }}>
+                          {formatDateTime(order.createdAt)}
+                        </td>
+
+                        <td style={{ fontWeight: 600, color: "#374151" }}>
+                          {productCount} {productCount === 1 ? "item" : "items"}
+                        </td>
+
+                        <td style={{ fontWeight: 700, color: "#17191C", whiteSpace: "nowrap" }}>
+                          {formatPrice(order.totalAmount)}
+                        </td>
+
+                        <td>
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "3px 10px",
+                              borderRadius: 999,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              background: payStyle.bg,
+                              color: payStyle.color,
+                            }}
+                          >
+                            {order.paymentStatus || "Pending"}
+                          </span>
+                        </td>
+
+                        <td>
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "4px 10px",
+                              borderRadius: 999,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              background: statusStyle.bg,
+                              color: statusStyle.color,
+                              border: `1px solid ${statusStyle.border}`,
+                            }}
+                          >
+                            {order.orderStatus || "Pending"}
+                          </span>
+                        </td>
+
+                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                          <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                            <Link
+                              href={`/secure-product-manager/orders/${encodeURIComponent(order.orderId)}`}
+                              className="pm-btn pm-btn-secondary"
+                              style={{ padding: "6px 12px", fontSize: 12.5 }}
+                            >
+                              View
+                            </Link>
+
+                            {/* For Pending or Unprocessed orders: Accept / Reject */}
+                            {isAwaitingAcceptance && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleTransition(order, "Accepted")}
+                                  style={{
+                                    padding: "6px 12px",
+                                    fontSize: 12.5,
+                                    fontWeight: 700,
+                                    borderRadius: 6,
+                                    border: "1px solid #059669",
+                                    background: "#059669",
+                                    color: "#FFFFFF",
+                                    cursor: isBusy ? "wait" : "pointer",
+                                  }}
+                                >
+                                  {isBusy ? "…" : "Accept Order"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setRejectModalOrder(order)
+                                    setRejectionReason("")
+                                    setRefundOnReject(order.paymentStatus === "Paid")
+                                  }}
+                                  style={{
+                                    padding: "6px 12px",
+                                    fontSize: 12.5,
+                                    fontWeight: 700,
+                                    borderRadius: 6,
+                                    border: "1px solid #DC2626",
+                                    background: "#FFFFFF",
+                                    color: "#DC2626",
+                                    cursor: isBusy ? "wait" : "pointer",
+                                  }}
+                                >
+                                  Reject Order
+                                </button>
+                              </>
+                            )}
+
+                            {/* For Accepted, Packing, Ready to Ship, Shipping: Next available action */}
+                            {!isAwaitingAcceptance && nextAction && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleTransition(order, nextAction.nextStatus)}
+                                style={{
+                                  padding: "6px 12px",
+                                  fontSize: 12.5,
+                                  fontWeight: 700,
+                                  borderRadius: 6,
+                                  border: `1px solid ${nextAction.border}`,
+                                  background: nextAction.bg,
+                                  color: nextAction.color,
+                                  cursor: isBusy ? "wait" : "pointer",
+                                }}
+                                title={`Advance to ${nextAction.nextStatus}`}
+                              >
+                                {isBusy ? "…" : nextAction.label}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pm-mobile-cards">
+              {filteredOrders.map((order) => {
+                const statusStyle = ORDER_STATUS_STYLES[order.orderStatus] || {
+                  bg: "#F3F4F6",
+                  color: "#374151",
+                  border: "#D1D5DB",
+                }
+                const payStyle = PAYMENT_STATUS_STYLES[order.paymentStatus] || {
+                  bg: "#F3F4F6",
+                  color: "#374151",
+                }
+                const productCount = countOrderProducts(order)
+                const isAwaitingAcceptance =
+                  order.orderStatus === "Pending" ||
+                  (order.orderStatus === "Processing" && !order.acceptedAt)
+                const nextAction =
+                  order.orderStatus === "Processing" && order.acceptedAt
+                    ? NEXT_AVAILABLE_ACTIONS["Accepted"]
+                    : NEXT_AVAILABLE_ACTIONS[order.orderStatus]
+                const isBusy = processingId === order.orderId
+
+                return (
+                  <div
+                    key={order.orderId}
+                    style={{
+                      background: "#FFFFFF",
+                      border: "1px solid #E5E7EB",
+                      borderRadius: 10,
+                      padding: 14,
+                      display: "grid",
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
+                      <div>
                         <Link
                           href={`/secure-product-manager/orders/${encodeURIComponent(order.orderId)}`}
-                          style={{
-                            fontWeight: 700,
-                            color: "#F36B12",
-                            textDecoration: "none",
-                            fontSize: 13.5,
-                          }}
+                          style={{ fontWeight: 800, color: "#F36B12", textDecoration: "none", fontSize: 14 }}
                         >
                           {order.orderId}
                         </Link>
                         {order.orderNumber && (
-                          <div style={{ fontSize: 11.5, color: "#6B7280" }}>
-                            #{order.orderNumber}
-                          </div>
+                          <div style={{ fontSize: 11.5, color: "#6B7280" }}>#{order.orderNumber}</div>
                         )}
-                      </td>
+                      </div>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          padding: "3px 10px",
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          background: statusStyle.bg,
+                          color: statusStyle.color,
+                          border: `1px solid ${statusStyle.border}`,
+                        }}
+                      >
+                        {order.orderStatus || "Pending"}
+                      </span>
+                    </div>
 
-                      <td style={{ fontWeight: 600, color: "#17191C" }}>
-                        {order.customerName || "—"}
-                      </td>
+                    <div style={{ fontSize: 13, color: "#17191C", fontWeight: 600 }}>
+                      {order.customerName || "—"}
+                      {order.email && (
+                        <div style={{ fontSize: 12, color: "#6B7280", fontWeight: 400, wordBreak: "break-all" }}>
+                          {order.email}
+                        </div>
+                      )}
+                    </div>
 
-                      <td style={{ fontSize: 13, color: "#4B5563" }}>{order.email || "—"}</td>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12.5, color: "#4B5563" }}>
+                      <span>{formatDateTime(order.createdAt)}</span>
+                      <span>
+                        {productCount} {productCount === 1 ? "item" : "items"} •{" "}
+                        <strong style={{ color: "#17191C" }}>{formatPrice(order.totalAmount)}</strong>
+                      </span>
+                    </div>
 
-                      <td style={{ fontSize: 12.5, color: "#4B5563", whiteSpace: "nowrap" }}>
-                        {formatDateTime(order.createdAt)}
-                      </td>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", paddingTop: 8, borderTop: "1px solid #F3F4F6" }}>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          padding: "3px 9px",
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          background: payStyle.bg,
+                          color: payStyle.color,
+                        }}
+                      >
+                        {order.paymentStatus || "Pending"}
+                      </span>
 
-                      <td style={{ fontWeight: 600, color: "#374151" }}>
-                        {productCount} {productCount === 1 ? "item" : "items"}
-                      </td>
-
-                      <td style={{ fontWeight: 700, color: "#17191C", whiteSpace: "nowrap" }}>
-                        {formatPrice(order.totalAmount)}
-                      </td>
-
-                      <td>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "3px 10px",
-                            borderRadius: 999,
-                            fontSize: 12,
-                            fontWeight: 700,
-                            background: payStyle.bg,
-                            color: payStyle.color,
-                          }}
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        <Link
+                          href={`/secure-product-manager/orders/${encodeURIComponent(order.orderId)}`}
+                          className="pm-btn pm-btn-secondary"
+                          style={{ padding: "6px 12px", fontSize: 12.5 }}
                         >
-                          {order.paymentStatus || "Pending"}
-                        </span>
-                      </td>
+                          View
+                        </Link>
 
-                      <td>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "4px 10px",
-                            borderRadius: 999,
-                            fontSize: 12,
-                            fontWeight: 700,
-                            background: statusStyle.bg,
-                            color: statusStyle.color,
-                            border: `1px solid ${statusStyle.border}`,
-                          }}
-                        >
-                          {order.orderStatus || "Pending"}
-                        </span>
-                      </td>
-
-                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                        <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                          <Link
-                            href={`/secure-product-manager/orders/${encodeURIComponent(order.orderId)}`}
-                            className="pm-btn pm-btn-secondary"
-                            style={{ padding: "6px 12px", fontSize: 12.5 }}
-                          >
-                            View
-                          </Link>
-
-                          {/* For Pending or Unprocessed orders: Accept / Reject */}
-                          {isAwaitingAcceptance && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => handleTransition(order, "Accepted")}
-                                style={{
-                                  padding: "6px 12px",
-                                  fontSize: 12.5,
-                                  fontWeight: 700,
-                                  borderRadius: 6,
-                                  border: "1px solid #059669",
-                                  background: "#059669",
-                                  color: "#FFFFFF",
-                                  cursor: isBusy ? "wait" : "pointer",
-                                }}
-                              >
-                                {isBusy ? "…" : "Accept Order"}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => {
-                                  setRejectModalOrder(order)
-                                  setRejectionReason("")
-                                  setRefundOnReject(order.paymentStatus === "Paid")
-                                }}
-                                style={{
-                                  padding: "6px 12px",
-                                  fontSize: 12.5,
-                                  fontWeight: 700,
-                                  borderRadius: 6,
-                                  border: "1px solid #DC2626",
-                                  background: "#FFFFFF",
-                                  color: "#DC2626",
-                                  cursor: isBusy ? "wait" : "pointer",
-                                }}
-                              >
-                                Reject Order
-                              </button>
-                            </>
-                          )}
-
-                          {/* For Accepted, Packing, Ready to Ship, Shipping: Next available action */}
-                          {!isAwaitingAcceptance && nextAction && (
+                        {isAwaitingAcceptance && (
+                          <>
                             <button
                               type="button"
                               disabled={isBusy}
-                              onClick={() => handleTransition(order, nextAction.nextStatus)}
+                              onClick={() => handleTransition(order, "Accepted")}
                               style={{
                                 padding: "6px 12px",
                                 fontSize: 12.5,
                                 fontWeight: 700,
                                 borderRadius: 6,
-                                border: `1px solid ${nextAction.border}`,
-                                background: nextAction.bg,
-                                color: nextAction.color,
+                                border: "1px solid #059669",
+                                background: "#059669",
+                                color: "#FFFFFF",
                                 cursor: isBusy ? "wait" : "pointer",
                               }}
-                              title={`Advance to ${nextAction.nextStatus}`}
                             >
-                              {isBusy ? "…" : nextAction.label}
+                              {isBusy ? "…" : "Accept"}
                             </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                setRejectModalOrder(order)
+                                setRejectionReason("")
+                                setRefundOnReject(order.paymentStatus === "Paid")
+                              }}
+                              style={{
+                                padding: "6px 12px",
+                                fontSize: 12.5,
+                                fontWeight: 700,
+                                borderRadius: 6,
+                                border: "1px solid #DC2626",
+                                background: "#FFFFFF",
+                                color: "#DC2626",
+                                cursor: isBusy ? "wait" : "pointer",
+                              }}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+
+                        {!isAwaitingAcceptance && nextAction && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleTransition(order, nextAction.nextStatus)}
+                            style={{
+                              padding: "6px 12px",
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              borderRadius: 6,
+                              border: `1px solid ${nextAction.border}`,
+                              background: nextAction.bg,
+                              color: nextAction.color,
+                              cursor: isBusy ? "wait" : "pointer",
+                            }}
+                          >
+                            {isBusy ? "…" : nextAction.label}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </>
         )}
+
+        <PaginationControls
+          pagination={pagination}
+          loading={loadingPage}
+          itemLabel="orders"
+          onPageChange={(nextPage) => fetchOrdersPage(nextPage, searchTerm, statusFilter)}
+        />
       </div>
 
       {/* Reject Confirmation Modal */}
@@ -559,6 +785,8 @@ export default function OrdersClient({ initialOrders }: OrdersClientProps) {
               borderRadius: 12,
               maxWidth: 460,
               width: "100%",
+              maxHeight: "90dvh",
+              overflowY: "auto",
               padding: 24,
               boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
             }}

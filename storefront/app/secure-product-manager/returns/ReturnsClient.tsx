@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react"
 import { formatPrice } from "@/lib/format"
 import type { ReturnRequestRecord, ReturnStatus } from "@/lib/sheets"
+import { buildPaginationMeta, type PaginationMeta } from "@/lib/pagination"
+import PaginationControls from "@/components/PaginationControls"
 
 interface EnrichedManagerReturn extends ReturnRequestRecord {
   customerName: string
@@ -24,6 +26,8 @@ const STATUS_BADGE: Record<ReturnStatus, { bg: string; color: string; border: st
 
 export default function ReturnsClient() {
   const [returns, setReturns] = useState<EnrichedManagerReturn[]>([])
+  const [pagination, setPagination] = useState<PaginationMeta>(() => buildPaginationMeta(0, 1, 10))
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("All")
@@ -33,24 +37,31 @@ export default function ReturnsClient() {
   const [updating, setUpdating] = useState(false)
   const [actionMessage, setActionMessage] = useState("")
 
-  const loadReturns = useCallback(async () => {
+  const loadReturns = useCallback(async (targetPage = 1, status = statusFilter) => {
     setLoading(true)
     setError("")
     try {
-      const res = await fetch("/api/product-manager/returns", { cache: "no-store" })
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: "10",
+      })
+      if (status && status !== "All") params.set("status", status)
+      const res = await fetch(`/api/product-manager/returns?${params.toString()}`, { cache: "no-store" })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to load return requests")
       setReturns(data.returns ?? [])
+      if (data.pagination) setPagination(data.pagination)
+      if (data.statusCounts) setStatusCounts(data.statusCounts)
     } catch (err: any) {
       setError(err?.message || "Unable to load return requests.")
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [statusFilter])
 
   useEffect(() => {
-    void loadReturns()
-  }, [loadReturns])
+    void loadReturns(1, statusFilter)
+  }, [loadReturns, statusFilter])
 
   const openDetails = (r: EnrichedManagerReturn) => {
     setSelected(r)
@@ -89,7 +100,7 @@ export default function ReturnsClient() {
           ? `Credited to CLASPO Wallet (Tx: ${data.walletCredited.transactionId}).`
           : `Status updated to ${nextStatus}.`
       )
-      await loadReturns()
+      await loadReturns(pagination.page, statusFilter)
       setSelected((prev) => (prev ? { ...prev, ...data.returnRequest } : null))
     } catch (err: any) {
       setActionMessage(err?.message || "Update failed.")
@@ -98,8 +109,7 @@ export default function ReturnsClient() {
     }
   }
 
-  const filtered =
-    statusFilter === "All" ? returns : returns.filter((r) => r.returnStatus === statusFilter)
+  const filtered = returns
 
   return (
     <div style={{ padding: "24px 28px" }}>
@@ -115,7 +125,7 @@ export default function ReturnsClient() {
           onChange={(e) => setStatusFilter(e.target.value)}
           style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #D1D5DB", fontSize: 13.5, background: "#FFFFFF" }}
         >
-          <option value="All">All Statuses ({returns.length})</option>
+          <option value="All">All Statuses ({statusCounts.All ?? pagination.total})</option>
           <option value="Requested">Requested</option>
           <option value="Approved">Approved</option>
           <option value="Return Received">Return Received</option>
@@ -215,6 +225,15 @@ export default function ReturnsClient() {
               </div>
             )
           })}
+
+          <div className="pm-card" style={{ overflow: "hidden" }}>
+            <PaginationControls
+              pagination={pagination}
+              loading={loading}
+              itemLabel="return requests"
+              onPageChange={(nextPage) => loadReturns(nextPage, statusFilter)}
+            />
+          </div>
         </div>
       )}
 

@@ -18,6 +18,7 @@ import { generateInvoiceToken } from "@/lib/invoice-token"
 import { z } from "zod"
 import { rateLimit } from "@/lib/rate-limit"
 import { stripEmoji } from "@/lib/sanitize"
+import { paginateItems, parsePaginationParams, sortByDateDesc } from "@/lib/pagination"
 
 const orderSchema = z.object({
   customerName: z.string().min(1).transform(stripEmoji),
@@ -54,10 +55,12 @@ export async function GET(request: Request) {
   }
 
   try {
+    const { page, limit } = parsePaginationParams(searchParams, 10)
     const { getOrdersByEmail, getOrderStatusHistory } = await import("@/lib/sheets")
-    const orders = await getOrdersByEmail(email)
+    const allOrders = sortByDateDesc(await getOrdersByEmail(email), (o) => o.createdAt)
+    const { items: pageOrders, pagination } = paginateItems(allOrders, page, limit)
     const enriched = await Promise.all(
-      orders.map(async (o) => {
+      pageOrders.map(async (o) => {
         const history = await getOrderStatusHistory(o.orderId)
         return {
           ...o,
@@ -65,7 +68,7 @@ export async function GET(request: Request) {
         }
       })
     )
-    return NextResponse.json({ orders: enriched })
+    return NextResponse.json({ orders: enriched, pagination })
   } catch (err) {
     console.error("Failed to fetch orders:", err)
     return NextResponse.json({ orders: [] }, { status: 500 })

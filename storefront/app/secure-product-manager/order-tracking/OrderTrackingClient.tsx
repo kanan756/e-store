@@ -1,9 +1,11 @@
 "use client"
 
-import { useState, useMemo, useEffect } from "react"
+import { useState, useMemo, useEffect, useRef, useCallback } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import type { Order, Product, OrderStatusHistoryItem } from "@/lib/sheets"
+import type { PaginationMeta } from "@/lib/pagination"
+import PaginationControls from "@/components/PaginationControls"
 import { formatPrice } from "@/lib/format"
 import {
   countOrderProducts,
@@ -44,22 +46,29 @@ const TABS: TabConfig[] = [
 
 interface OrderTrackingClientProps {
   initialOrders: Order[]
+  initialPagination: PaginationMeta
+  initialStatusCounts: Record<string, number>
   products: Product[]
 }
 
+const ALL_TRACKED_STATUSES =
+  "Accepted,Rejected,Packing,Ready to Ship,Shipping,Collected by Customer,Delivered,Cancelled"
+
 export default function OrderTrackingClient({
   initialOrders,
+  initialPagination,
+  initialStatusCounts,
   products,
 }: OrderTrackingClientProps) {
-  const [orders, setOrders] = useState<Order[]>(() =>
-    [...initialOrders].sort(
-      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-    )
-  )
+  const [orders, setOrders] = useState<Order[]>(initialOrders)
+  const [pagination, setPagination] = useState<PaginationMeta>(initialPagination)
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>(initialStatusCounts)
+  const [loadingPage, setLoadingPage] = useState(false)
   const [activeTab, setActiveTab] = useState<TrackingTab>("Accepted")
   const [searchTerm, setSearchTerm] = useState("")
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null)
+  const isFirstRender = useRef(true)
 
   // Drawer modal for viewing complete details & tracking history
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
@@ -79,50 +88,80 @@ export default function OrderTrackingClient({
     setTimeout(() => setToast(null), 5000)
   }
 
+  const fetchTrackingPage = useCallback(
+    async (targetPage: number, tab: TrackingTab, search: string) => {
+      setLoadingPage(true)
+      try {
+        const params = new URLSearchParams({
+          page: String(targetPage),
+          limit: "10",
+          status: tab === "All" ? ALL_TRACKED_STATUSES : tab,
+        })
+        if (search.trim()) params.set("search", search.trim())
+
+        const res = await fetch(`/api/product-manager/orders?${params.toString()}`, {
+          cache: "no-store",
+        })
+        const data = await res.json()
+        if (res.ok && Array.isArray(data.orders)) {
+          setOrders(data.orders)
+          if (data.pagination) {
+            setPagination({
+              ...data.pagination,
+              startIndex:
+                data.pagination.total === 0
+                  ? 0
+                  : (data.pagination.page - 1) * data.pagination.limit + 1,
+              endIndex: Math.min(
+                data.pagination.page * data.pagination.limit,
+                data.pagination.total
+              ),
+            })
+          }
+          if (data.statusCounts) {
+            setStatusCounts(data.statusCounts)
+          }
+        }
+      } catch {
+        showToast("error", "Failed to load tracking orders.")
+      } finally {
+        setLoadingPage(false)
+      }
+    },
+    []
+  )
+
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false
+      return
+    }
+    const timer = setTimeout(() => {
+      fetchTrackingPage(1, activeTab, searchTerm)
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [activeTab, searchTerm, fetchTrackingPage])
+
   // Calculate counts for each tab
   const tabCounts = useMemo(() => {
     const counts: Record<string, number> = {
-      Accepted: 0,
-      Packing: 0,
-      "Ready to Ship": 0,
-      Shipping: 0,
-      "Collected by Customer": 0,
-      Rejected: 0,
+      Accepted: statusCounts["Accepted"] || 0,
+      Packing: statusCounts["Packing"] || 0,
+      "Ready to Ship": statusCounts["Ready to Ship"] || 0,
+      Shipping: statusCounts["Shipping"] || 0,
+      "Collected by Customer": statusCounts["Collected by Customer"] || 0,
+      Rejected: statusCounts["Rejected"] || 0,
       All: 0,
     }
-    for (const o of orders) {
-      const st = o.orderStatus
-      if (st && counts[st] !== undefined) {
-        counts[st]++
-      }
+    for (const [st, c] of Object.entries(statusCounts)) {
       if (st !== "Pending") {
-        counts.All++
+        counts.All += c
       }
     }
     return counts
-  }, [orders])
+  }, [statusCounts])
 
-  // Filter orders by active tab and search query
-  const filteredOrders = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase()
-    return orders.filter((o) => {
-      // Tab filter
-      if (activeTab === "All") {
-        if (o.orderStatus === "Pending") return false // tracking begins after acceptance/rejection
-      } else if (o.orderStatus !== activeTab) {
-        return false
-      }
-
-      // Search filter
-      if (!q) return true
-      return (
-        o.orderId.toLowerCase().includes(q) ||
-        o.orderNumber.toLowerCase().includes(q) ||
-        o.customerName.toLowerCase().includes(q) ||
-        o.email.toLowerCase().includes(q)
-      )
-    })
-  }, [orders, activeTab, searchTerm])
+  const filteredOrders = orders
 
   // Load order history whenever an order is selected
   useEffect(() => {
@@ -414,51 +453,229 @@ export default function OrderTrackingClient({
             </p>
           </div>
         ) : (
-          <div className="pm-desktop-table" style={{ overflowX: "auto" }}>
-            <table className="pm-table">
-              <thead>
-                <tr>
-                  <th>Order ID</th>
-                  <th>Customer Name</th>
-                  <th>Order Date</th>
-                  <th>Products</th>
-                  <th>Total Amount</th>
-                  <th>Payment Status</th>
-                  <th>Current Order Status</th>
-                  <th>Last Status Update</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredOrders.map((order) => {
-                  const statusStyle = ORDER_STATUS_STYLES[order.orderStatus] || {
-                    bg: "#F3F4F6",
-                    color: "#374151",
-                    border: "#D1D5DB",
-                  }
-                  const payStyle = PAYMENT_STATUS_STYLES[order.paymentStatus] || {
-                    bg: "#F3F4F6",
-                    color: "#374151",
-                  }
-                  const productCount = countOrderProducts(order)
-                  const nextAction = NEXT_AVAILABLE_ACTIONS[order.orderStatus]
-                  const isBusy = processingId === order.orderId
+          <>
+            <div className="pm-desktop-table" style={{ overflowX: "auto" }}>
+              <table className="pm-table">
+                <thead>
+                  <tr>
+                    <th>Order ID</th>
+                    <th>Customer Name</th>
+                    <th>Order Date</th>
+                    <th>Products</th>
+                    <th>Total Amount</th>
+                    <th>Payment Status</th>
+                    <th>Current Order Status</th>
+                    <th>Last Status Update</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredOrders.map((order) => {
+                    const statusStyle = ORDER_STATUS_STYLES[order.orderStatus] || {
+                      bg: "#F3F4F6",
+                      color: "#374151",
+                      border: "#D1D5DB",
+                    }
+                    const payStyle = PAYMENT_STATUS_STYLES[order.paymentStatus] || {
+                      bg: "#F3F4F6",
+                      color: "#374151",
+                    }
+                    const productCount = countOrderProducts(order)
+                    const nextAction = NEXT_AVAILABLE_ACTIONS[order.orderStatus]
+                    const isBusy = processingId === order.orderId
 
-                  // Last update timestamp
-                  const lastUpdateTs =
-                    order.lastStatusUpdatedAt ||
-                    order.collectedAt ||
-                    order.shippingAt ||
-                    order.readyToShipAt ||
-                    order.packingAt ||
-                    order.acceptedAt ||
-                    order.rejectedAt ||
-                    order.createdAt
+                    // Last update timestamp
+                    const lastUpdateTs =
+                      order.lastStatusUpdatedAt ||
+                      order.collectedAt ||
+                      order.shippingAt ||
+                      order.readyToShipAt ||
+                      order.packingAt ||
+                      order.acceptedAt ||
+                      order.rejectedAt ||
+                      order.createdAt
 
-                  return (
-                    <tr key={order.orderId}>
-                      {/* Order ID */}
-                      <td>
+                    return (
+                      <tr key={order.orderId}>
+                        {/* Order ID */}
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrder(order)}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: 0,
+                              fontWeight: 700,
+                              color: "#F36B12",
+                              cursor: "pointer",
+                              fontSize: 13.5,
+                              textAlign: "left",
+                            }}
+                          >
+                            {order.orderId}
+                          </button>
+                          {order.orderNumber && (
+                            <div style={{ fontSize: 11.5, color: "#6B7280" }}>
+                              #{order.orderNumber}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Customer Name */}
+                        <td style={{ fontWeight: 600, color: "#17191C" }}>
+                          {order.customerName || "—"}
+                          <div style={{ fontSize: 11.5, color: "#6B7280", fontWeight: 400 }}>
+                            {order.email}
+                          </div>
+                        </td>
+
+                        {/* Order Date */}
+                        <td style={{ fontSize: 12.5, color: "#4B5563", whiteSpace: "nowrap" }}>
+                          {formatDateTime(order.createdAt)}
+                        </td>
+
+                        {/* Products */}
+                        <td style={{ fontWeight: 600, color: "#374151" }}>
+                          {productCount} {productCount === 1 ? "item" : "items"}
+                        </td>
+
+                        {/* Total Amount */}
+                        <td style={{ fontWeight: 700, color: "#17191C", whiteSpace: "nowrap" }}>
+                          {formatPrice(order.totalAmount)}
+                        </td>
+
+                        {/* Payment Status */}
+                        <td>
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "3px 10px",
+                              borderRadius: 999,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              background: payStyle.bg,
+                              color: payStyle.color,
+                            }}
+                          >
+                            {order.paymentStatus || "Pending"}
+                          </span>
+                        </td>
+
+                        {/* Current Order Status */}
+                        <td>
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "4px 10px",
+                              borderRadius: 999,
+                              fontSize: 12,
+                              fontWeight: 700,
+                              background: statusStyle.bg,
+                              color: statusStyle.color,
+                              border: `1px solid ${statusStyle.border}`,
+                            }}
+                          >
+                            {order.orderStatus}
+                          </span>
+                        </td>
+
+                        {/* Last Status Update */}
+                        <td style={{ fontSize: 12, color: "#4B5563", whiteSpace: "nowrap" }}>
+                          <div>{formatDateTime(lastUpdateTs)}</div>
+                          {order.lastStatusUpdatedBy && (
+                            <div style={{ fontSize: 11, color: "#9CA3AF" }}>
+                              by {order.lastStatusUpdatedBy.split("@")[0]}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* Actions */}
+                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                          <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrder(order)}
+                              className="pm-btn pm-btn-secondary"
+                              style={{ padding: "6px 12px", fontSize: 12.5 }}
+                            >
+                              View Details
+                            </button>
+
+                            {nextAction && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setTransitionRemarks("")
+                                  setTransitionTarget({
+                                    order,
+                                    nextStatus: nextAction.nextStatus,
+                                    label: nextAction.label,
+                                  })
+                                }}
+                                style={{
+                                  padding: "6px 12px",
+                                  fontSize: 12.5,
+                                  fontWeight: 700,
+                                  borderRadius: 6,
+                                  border: `1px solid ${nextAction.border}`,
+                                  background: nextAction.bg,
+                                  color: nextAction.color,
+                                  cursor: isBusy ? "wait" : "pointer",
+                                }}
+                                title={`Advance to ${nextAction.nextStatus}`}
+                              >
+                                {isBusy ? "…" : nextAction.label}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pm-mobile-cards">
+              {filteredOrders.map((order) => {
+                const statusStyle = ORDER_STATUS_STYLES[order.orderStatus] || {
+                  bg: "#F3F4F6",
+                  color: "#374151",
+                  border: "#D1D5DB",
+                }
+                const payStyle = PAYMENT_STATUS_STYLES[order.paymentStatus] || {
+                  bg: "#F3F4F6",
+                  color: "#374151",
+                }
+                const productCount = countOrderProducts(order)
+                const nextAction = NEXT_AVAILABLE_ACTIONS[order.orderStatus]
+                const isBusy = processingId === order.orderId
+                const lastUpdateTs =
+                  order.lastStatusUpdatedAt ||
+                  order.collectedAt ||
+                  order.shippingAt ||
+                  order.readyToShipAt ||
+                  order.packingAt ||
+                  order.acceptedAt ||
+                  order.rejectedAt ||
+                  order.createdAt
+
+                return (
+                  <div
+                    key={order.orderId}
+                    style={{
+                      background: "#FFFFFF",
+                      border: "1px solid #E5E7EB",
+                      borderRadius: 10,
+                      padding: 14,
+                      display: "grid",
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexWrap: "wrap" }}>
+                      <div>
                         <button
                           type="button"
                           onClick={() => setSelectedOrder(order)}
@@ -466,138 +683,123 @@ export default function OrderTrackingClient({
                             background: "none",
                             border: "none",
                             padding: 0,
-                            fontWeight: 700,
+                            fontWeight: 800,
                             color: "#F36B12",
                             cursor: "pointer",
-                            fontSize: 13.5,
+                            fontSize: 14,
                             textAlign: "left",
                           }}
                         >
                           {order.orderId}
                         </button>
                         {order.orderNumber && (
-                          <div style={{ fontSize: 11.5, color: "#6B7280" }}>
-                            #{order.orderNumber}
-                          </div>
+                          <div style={{ fontSize: 11.5, color: "#6B7280" }}>#{order.orderNumber}</div>
                         )}
-                      </td>
+                      </div>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          padding: "3px 10px",
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          background: statusStyle.bg,
+                          color: statusStyle.color,
+                          border: `1px solid ${statusStyle.border}`,
+                        }}
+                      >
+                        {order.orderStatus}
+                      </span>
+                    </div>
 
-                      {/* Customer Name */}
-                      <td style={{ fontWeight: 600, color: "#17191C" }}>
-                        {order.customerName || "—"}
-                        <div style={{ fontSize: 11.5, color: "#6B7280", fontWeight: 400 }}>
+                    <div style={{ fontSize: 13, color: "#17191C", fontWeight: 600 }}>
+                      {order.customerName || "—"}
+                      {order.email && (
+                        <div style={{ fontSize: 12, color: "#6B7280", fontWeight: 400, wordBreak: "break-all" }}>
                           {order.email}
                         </div>
-                      </td>
+                      )}
+                    </div>
 
-                      {/* Order Date */}
-                      <td style={{ fontSize: 12.5, color: "#4B5563", whiteSpace: "nowrap" }}>
-                        {formatDateTime(order.createdAt)}
-                      </td>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12.5, color: "#4B5563" }}>
+                      <span>Ordered: {formatDateTime(order.createdAt)}</span>
+                      <span>
+                        {productCount} {productCount === 1 ? "item" : "items"} •{" "}
+                        <strong style={{ color: "#17191C" }}>{formatPrice(order.totalAmount)}</strong>
+                      </span>
+                    </div>
 
-                      {/* Products */}
-                      <td style={{ fontWeight: 600, color: "#374151" }}>
-                        {productCount} {productCount === 1 ? "item" : "items"}
-                      </td>
+                    <div style={{ fontSize: 12, color: "#6B7280" }}>
+                      Updated: {formatDateTime(lastUpdateTs)}
+                      {order.lastStatusUpdatedBy ? ` by ${order.lastStatusUpdatedBy.split("@")[0]}` : ""}
+                    </div>
 
-                      {/* Total Amount */}
-                      <td style={{ fontWeight: 700, color: "#17191C", whiteSpace: "nowrap" }}>
-                        {formatPrice(order.totalAmount)}
-                      </td>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", paddingTop: 8, borderTop: "1px solid #F3F4F6" }}>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          padding: "3px 9px",
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          background: payStyle.bg,
+                          color: payStyle.color,
+                        }}
+                      >
+                        {order.paymentStatus || "Pending"}
+                      </span>
 
-                      {/* Payment Status */}
-                      <td>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "3px 10px",
-                            borderRadius: 999,
-                            fontSize: 12,
-                            fontWeight: 700,
-                            background: payStyle.bg,
-                            color: payStyle.color,
-                          }}
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOrder(order)}
+                          className="pm-btn pm-btn-secondary"
+                          style={{ padding: "6px 12px", fontSize: 12.5 }}
                         >
-                          {order.paymentStatus || "Pending"}
-                        </span>
-                      </td>
+                          View Details
+                        </button>
 
-                      {/* Current Order Status */}
-                      <td>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            padding: "4px 10px",
-                            borderRadius: 999,
-                            fontSize: 12,
-                            fontWeight: 700,
-                            background: statusStyle.bg,
-                            color: statusStyle.color,
-                            border: `1px solid ${statusStyle.border}`,
-                          }}
-                        >
-                          {order.orderStatus}
-                        </span>
-                      </td>
-
-                      {/* Last Status Update */}
-                      <td style={{ fontSize: 12, color: "#4B5563", whiteSpace: "nowrap" }}>
-                        <div>{formatDateTime(lastUpdateTs)}</div>
-                        {order.lastStatusUpdatedBy && (
-                          <div style={{ fontSize: 11, color: "#9CA3AF" }}>
-                            by {order.lastStatusUpdatedBy.split("@")[0]}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Actions */}
-                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                        <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                        {nextAction && (
                           <button
                             type="button"
-                            onClick={() => setSelectedOrder(order)}
-                            className="pm-btn pm-btn-secondary"
-                            style={{ padding: "6px 12px", fontSize: 12.5 }}
+                            disabled={isBusy}
+                            onClick={() => {
+                              setTransitionRemarks("")
+                              setTransitionTarget({
+                                order,
+                                nextStatus: nextAction.nextStatus,
+                                label: nextAction.label,
+                              })
+                            }}
+                            style={{
+                              padding: "6px 12px",
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              borderRadius: 6,
+                              border: `1px solid ${nextAction.border}`,
+                              background: nextAction.bg,
+                              color: nextAction.color,
+                              cursor: isBusy ? "wait" : "pointer",
+                            }}
                           >
-                            View Details
+                            {isBusy ? "…" : nextAction.label}
                           </button>
-
-                          {nextAction && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => {
-                                setTransitionRemarks("")
-                                setTransitionTarget({
-                                  order,
-                                  nextStatus: nextAction.nextStatus,
-                                  label: nextAction.label,
-                                })
-                              }}
-                              style={{
-                                padding: "6px 12px",
-                                fontSize: 12.5,
-                                fontWeight: 700,
-                                borderRadius: 6,
-                                border: `1px solid ${nextAction.border}`,
-                                background: nextAction.bg,
-                                color: nextAction.color,
-                                cursor: isBusy ? "wait" : "pointer",
-                              }}
-                              title={`Advance to ${nextAction.nextStatus}`}
-                            >
-                              {isBusy ? "…" : nextAction.label}
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </>
         )}
+
+        <PaginationControls
+          pagination={pagination}
+          loading={loadingPage}
+          itemLabel="orders"
+          onPageChange={(nextPage) => fetchTrackingPage(nextPage, activeTab, searchTerm)}
+        />
       </div>
 
       {/* Advance Transition Remarks Modal */}

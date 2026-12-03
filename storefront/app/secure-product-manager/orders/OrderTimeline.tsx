@@ -1,7 +1,10 @@
 "use client"
 
+import { useState } from "react"
 import type { Order, OrderStatusHistoryItem } from "@/lib/sheets"
 import { formatDateTime, TRACKING_STAGES } from "./order-utils"
+import { paginateItems, sortByDateDesc } from "@/lib/pagination"
+import PaginationControls from "@/components/PaginationControls"
 
 interface OrderTimelineProps {
   order: Order
@@ -18,6 +21,13 @@ const LIFECYCLE_ORDER = [
 ]
 
 export default function OrderTimeline({ order, history = [] }: OrderTimelineProps) {
+  const [historyPage, setHistoryPage] = useState(1)
+  const sortedHistory = sortByDateDesc(history, (h) => h.changedAt)
+  const { items: paginatedHistory, pagination: historyPagination } = paginateItems(
+    sortedHistory,
+    historyPage,
+    10
+  )
   const currentStatus = order.orderStatus || "Pending"
 
   // Special case: Rejected orders
@@ -406,7 +416,7 @@ export default function OrderTimeline({ order, history = [] }: OrderTimelineProp
                 </tr>
               </thead>
               <tbody>
-                {history.map((h) => (
+                {paginatedHistory.map((h) => (
                   <tr key={h.historyId || `${h.orderId}-${h.changedAt}`}>
                     <td style={{ whiteSpace: "nowrap" }}>{formatDateTime(h.changedAt)}</td>
                     <td>
@@ -420,6 +430,11 @@ export default function OrderTimeline({ order, history = [] }: OrderTimelineProp
                 ))}
               </tbody>
             </table>
+            <PaginationControls
+              pagination={historyPagination}
+              itemLabel="history entries"
+              onPageChange={setHistoryPage}
+            />
           </div>
         </details>
       )}

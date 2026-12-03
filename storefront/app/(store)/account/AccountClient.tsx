@@ -10,6 +10,8 @@ import { useWishlist } from "@/context/wishlist-context"
 import { useCart } from "@/context/cart-context"
 import BackButton from "@/components/BackButton"
 import ClaspoLoader from "@/components/ClaspoLoader"
+import PaginationControls from "@/components/PaginationControls"
+import { buildPaginationMeta, type PaginationMeta } from "@/lib/pagination"
 
 interface OrderItem {
   orderId: string
@@ -57,7 +59,28 @@ export default function AccountClient() {
 
   // Orders state
   const [orders, setOrders] = useState<OrderItem[]>([])
+  const [ordersPagination, setOrdersPagination] = useState<PaginationMeta>(() =>
+    buildPaginationMeta(0, 1, 10)
+  )
   const [ordersLoading, setOrdersLoading] = useState(true)
+
+  const fetchAccountOrdersPage = (email: string, targetPage: number) => {
+    setOrdersLoading(true)
+    fetch(`/api/orders?email=${encodeURIComponent(email)}&page=${targetPage}&limit=10`, {
+      cache: "no-store",
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data.orders)) {
+          setOrders(data.orders)
+        }
+        if (data.pagination) {
+          setOrdersPagination(data.pagination)
+        }
+      })
+      .catch(console.error)
+      .finally(() => setOrdersLoading(false))
+  }
 
   useEffect(() => {
     if (status === "unauthenticated") {
@@ -86,16 +109,8 @@ export default function AccountClient() {
         .catch(console.error)
         .finally(() => setProfileLoading(false))
 
-      // 2. Fetch Orders
-      fetch(`/api/orders?email=${encodeURIComponent(session.user.email)}`)
-        .then((r) => r.json())
-        .then((data) => {
-          if (Array.isArray(data.orders)) {
-            setOrders(data.orders)
-          }
-        })
-        .catch(console.error)
-        .finally(() => setOrdersLoading(false))
+      // 2. Fetch Orders (page 1)
+      fetchAccountOrdersPage(session.user.email, 1)
     }
   }, [status, session])
 
@@ -279,7 +294,7 @@ export default function AccountClient() {
             }}
           >
             <div style={{ fontSize: 12, fontWeight: 700, color: "#747474", textTransform: "uppercase" }}>My Orders</div>
-            <div style={{ fontSize: 26, fontWeight: 900, color: "#17191C", marginTop: 6 }}>{orders.length}</div>
+            <div style={{ fontSize: 26, fontWeight: 900, color: "#17191C", marginTop: 6 }}>{ordersPagination.total}</div>
             <div style={{ fontSize: 12, color: "#F36B12", fontWeight: 700, marginTop: 4 }}>View history &rarr;</div>
           </div>
 
@@ -385,7 +400,7 @@ export default function AccountClient() {
                 gap: 10,
               }}
             >
-              📦 My Orders ({orders.length})
+              📦 My Orders ({ordersPagination.total})
             </button>
 
             {profile.provider === "credentials" && (
@@ -686,6 +701,18 @@ export default function AccountClient() {
                         </div>
                       </div>
                     ))}
+                    <div style={{ borderRadius: 12, overflow: "hidden", border: "1px solid #E5E7EB" }}>
+                      <PaginationControls
+                        pagination={ordersPagination}
+                        loading={ordersLoading}
+                        itemLabel="orders"
+                        onPageChange={(nextPage) => {
+                          if (session?.user?.email) {
+                            fetchAccountOrdersPage(session.user.email, nextPage)
+                          }
+                        }}
+                      />
+                    </div>
                   </div>
                 )}
               </div>

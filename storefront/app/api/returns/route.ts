@@ -11,6 +11,7 @@ import {
 } from "@/lib/sheets"
 import { getEffectivePricing } from "@/lib/pricing"
 import { stripEmoji } from "@/lib/sanitize"
+import { paginateItems, parsePaginationParams, sortByDateDesc } from "@/lib/pagination"
 
 export const RETURN_WINDOW_DAYS = 7
 
@@ -29,12 +30,17 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url)
   const orderId = searchParams.get("orderId") || undefined
+  const { page, limit } = parsePaginationParams(searchParams, 10)
 
   const user = await getUserByEmail(session.user.email)
   const customerId = user?.userId || session.user.email.toLowerCase()
 
-  const returns = await getReturnRequests({ customerId, orderId })
-  return NextResponse.json({ returns })
+  const allReturns = sortByDateDesc(
+    await getReturnRequests({ customerId, orderId }),
+    (r) => r.createdAt
+  )
+  const { items: returns, pagination } = paginateItems(allReturns, page, limit)
+  return NextResponse.json({ returns, pagination })
 }
 
 export async function POST(request: Request) {

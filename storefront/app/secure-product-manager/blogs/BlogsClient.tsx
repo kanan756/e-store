@@ -1,12 +1,16 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import type { Blog } from "@/lib/sheets"
+import { buildPaginationMeta, type PaginationMeta } from "@/lib/pagination"
+import PaginationControls from "@/components/PaginationControls"
 
 export default function BlogsClient() {
   const [blogs, setBlogs] = useState<Blog[]>([])
+  const [pagination, setPagination] = useState<PaginationMeta>(() => buildPaginationMeta(0, 1, 10))
+  const [counts, setCounts] = useState({ all: 0, published: 0, draft: 0 })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -16,27 +20,43 @@ export default function BlogsClient() {
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<"all" | "published" | "draft">("all")
 
-  useEffect(() => {
-    fetchBlogs()
-  }, [])
-
-  async function fetchBlogs() {
-    setLoading(true)
-    setError("")
-    try {
-      const res = await fetch("/api/product-manager/blogs")
-      const data = await res.json()
-      if (res.ok) {
-        setBlogs(data.blogs || [])
-      } else {
-        setError(data.error || "Failed to load blogs")
+  const fetchBlogs = useCallback(
+    async (targetPage = 1, status = statusFilter, search = searchQuery) => {
+      setLoading(true)
+      setError("")
+      try {
+        const params = new URLSearchParams({
+          page: String(targetPage),
+          limit: "10",
+          status,
+        })
+        if (search.trim()) params.set("search", search.trim())
+        const res = await fetch(`/api/product-manager/blogs?${params.toString()}`, {
+          cache: "no-store",
+        })
+        const data = await res.json()
+        if (res.ok) {
+          setBlogs(data.blogs || [])
+          if (data.pagination) setPagination(data.pagination)
+          if (data.counts) setCounts(data.counts)
+        } else {
+          setError(data.error || "Failed to load blogs")
+        }
+      } catch {
+        setError("Network error. Please try again.")
+      } finally {
+        setLoading(false)
       }
-    } catch {
-      setError("Network error. Please try again.")
-    } finally {
-      setLoading(false)
-    }
-  }
+    },
+    [statusFilter, searchQuery]
+  )
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void fetchBlogs(1, statusFilter, searchQuery)
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [statusFilter, searchQuery, fetchBlogs])
 
   function showToast(msg: string) {
     setToast(msg)
@@ -95,20 +115,10 @@ export default function BlogsClient() {
   const isValidImage = (url?: string) =>
     !!url && url !== "-" && (url.startsWith("http") || url.startsWith("/"))
 
-  const publishedCount = blogs.filter((b) => b.published).length
-  const draftCount = blogs.length - publishedCount
+  const publishedCount = counts.published
+  const draftCount = counts.draft
 
-  const filteredBlogs = blogs.filter((blog) => {
-    if (statusFilter === "published" && !blog.published) return false
-    if (statusFilter === "draft" && blog.published) return false
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim()
-      const titleMatch = blog.title?.toLowerCase().includes(q)
-      const descMatch = blog.metaDescription?.toLowerCase().includes(q)
-      if (!titleMatch && !descMatch) return false
-    }
-    return true
-  })
+  const filteredBlogs = blogs
 
   return (
     <div>
@@ -461,6 +471,13 @@ export default function BlogsClient() {
               </tbody>
             </table>
           )}
+
+          <PaginationControls
+            pagination={pagination}
+            loading={loading}
+            itemLabel="blogs"
+            onPageChange={(nextPage) => fetchBlogs(nextPage, statusFilter, searchQuery)}
+          />
         </div>
       )}
 

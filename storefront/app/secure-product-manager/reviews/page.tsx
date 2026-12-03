@@ -5,6 +5,7 @@ import {
   getProducts,
   invalidateProductsCache,
 } from "@/lib/sheets"
+import { paginateItems, sortByDateDesc } from "@/lib/pagination"
 import ReviewsClient from "./ReviewsClient"
 
 export const dynamic = "force-dynamic"
@@ -21,7 +22,14 @@ export default async function ManagerReviewsPage() {
 
   invalidateProductsCache()
   const products = await getProducts(true)
-  const initialPayload = buildProductManagerReviewsData(products)
+  const fullPayload = buildProductManagerReviewsData(products)
+  const sorted = sortByDateDesc(fullPayload.reviews, (r) => r.createdAt)
+  const { items: paginatedReviews, pagination } = paginateItems(sorted, 1, 10)
 
-  return <ReviewsClient initialPayload={initialPayload} />
+  return (
+    <ReviewsClient
+      initialPayload={{ ...fullPayload, reviews: paginatedReviews }}
+      initialPagination={pagination}
+    />
+  )
 }

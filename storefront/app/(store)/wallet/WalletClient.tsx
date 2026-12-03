@@ -6,6 +6,8 @@ import { useSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
 import { formatPrice } from "@/lib/format"
 import ClaspoLoader from "@/components/ClaspoLoader"
+import PaginationControls from "@/components/PaginationControls"
+import { buildPaginationMeta, type PaginationMeta } from "@/lib/pagination"
 import type { WalletTransactionRecord } from "@/lib/sheets"
 
 interface WalletSummary {
@@ -13,7 +15,9 @@ interface WalletSummary {
   availableBalance: number
   totalCredits: number
   totalDebits: number
+  totalTransactions?: number
   transactions: WalletTransactionRecord[]
+  pagination?: PaginationMeta
 }
 
 function formatWalletDate(iso?: string): string {
@@ -33,6 +37,7 @@ export default function WalletClient() {
   const { status } = useSession()
   const router = useRouter()
   const [summary, setSummary] = useState<WalletSummary | null>(null)
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
 
@@ -45,7 +50,7 @@ export default function WalletClient() {
 
     let active = true
     setLoading(true)
-    fetch("/api/wallet", { cache: "no-store" })
+    fetch(`/api/wallet?page=${page}&limit=10`, { cache: "no-store" })
       .then(async (res) => {
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || "Unable to load CLASPO Wallet.")
@@ -67,7 +72,7 @@ export default function WalletClient() {
     return () => {
       active = false
     }
-  }, [status, router])
+  }, [status, router, page])
 
   if (status === "loading" || loading) {
     return <ClaspoLoader fullScreen message="Loading your CLASPO Wallet…" />
@@ -221,6 +226,15 @@ export default function WalletClient() {
               })}
             </div>
           )}
+
+          <PaginationControls
+            pagination={
+              summary?.pagination ?? buildPaginationMeta(summary?.totalTransactions ?? transactions.length, page, 10)
+            }
+            loading={loading}
+            itemLabel="transactions"
+            onPageChange={setPage}
+          />
         </div>
       </div>
     </div>

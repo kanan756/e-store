@@ -2473,3 +2473,44 @@ body {
     width: 100%;
   }
 }
+
+/* ══ Cross-Device Mobile & Landscape Polish ════════════════════ */
+@media (max-width: 768px) {
+  :where(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea) {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .W {
+    padding: 0 14px;
+  }
+  .pd-panel {
+    padding: 24px 14px;
+  }
+  .pd-hdr {
+    padding: 96px 0 28px;
+  }
+}
+
+@media (max-width: 420px) {
+  .cart-item > *:nth-child(4) {
+    justify-self: start;
+    margin-top: 0;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .pd-fixed-bar {
+    padding: 8px 0;
+  }
+  .pd-sticky-inner {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .pd-sticky-actions {
+    display: flex;
+    width: auto;
+  }
+}

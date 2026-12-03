@@ -1,14 +1,20 @@
 import { NextResponse } from "next/server"
 import { getProductManagerSession } from "@/lib/pm-auth"
 import { getAllOrders, getProducts, getReturnRequests } from "@/lib/sheets"
+import { paginateItems, parsePaginationParams, sortByDateDesc } from "@/lib/pagination"
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await getProductManagerSession()
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   try {
+    const { searchParams } = new URL(request.url)
+    const { page, limit } = parsePaginationParams(searchParams, 10)
+    const statusFilter = searchParams.get("status")?.trim() || ""
+    const search = searchParams.get("search")?.trim().toLowerCase() || ""
+
     const [returns, orders, products] = await Promise.all([
       getReturnRequests(),
       getAllOrders(),
@@ -18,7 +24,7 @@ export async function GET() {
     const orderMap = new Map(orders.map((o) => [o.orderId, o]))
     const productMap = new Map(products.map((p) => [p.productId || p.id, p]))
 
-    const enriched = returns.map((r) => {
+    const enriched = sortByDateDesc(returns, (r) => r.createdAt).map((r) => {
       const order = orderMap.get(r.orderId)
       const firstPid = (r.productId || "").split(",")[0]
       const product = productMap.get(firstPid)
@@ -60,7 +66,33 @@ export async function GET() {
       }
     })
 
-    return NextResponse.json({ returns: enriched })
+    const statusCounts: Record<string, number> = { All: enriched.length }
+    for (const r of enriched) {
+      statusCounts[r.returnStatus] = (statusCounts[r.returnStatus] || 0) + 1
+    }
+
+    let filtered = enriched
+    if (statusFilter && statusFilter !== "All") {
+      filtered = filtered.filter((r) => r.returnStatus === statusFilter)
+    }
+    if (search) {
+      filtered = filtered.filter(
+        (r) =>
+          r.returnId.toLowerCase().includes(search) ||
+          r.orderId.toLowerCase().includes(search) ||
+          r.customerName.toLowerCase().includes(search) ||
+          r.customerEmail.toLowerCase().includes(search) ||
+          r.productName.toLowerCase().includes(search)
+      )
+    }
+
+    const { items: paginated, pagination } = paginateItems(filtered, page, limit)
+
+    return NextResponse.json({
+      returns: paginated,
+      pagination,
+      statusCounts,
+    })
   } catch (err: any) {
     console.error("Failed to load manager return requests:", err)
     return NextResponse.json({ error: "Failed to load return requests" }, { status: 500 })

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { z } from "zod"
 import { getProducts, type ProductReviewItem } from "@/lib/sheets"
+import { paginateItems, parsePaginationParams, sortByDateDesc } from "@/lib/pagination"
 
 const querySchema = z.object({
   productId: z.string().trim().min(1, "A valid productId is required.").max(120),
@@ -37,6 +38,7 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const rawProductId = searchParams.get("productId") ?? ""
+    const { page, limit } = parsePaginationParams(searchParams, 10)
     const parsed = querySchema.safeParse({ productId: rawProductId })
 
     if (!parsed.success) {
@@ -61,15 +63,20 @@ export async function GET(request: Request) {
 
     const resolvedProductId = product.productId || product.id
     const rawReviews = Array.isArray(product.reviews) ? product.reviews : []
-    const reviews: PublicProductReview[] = rawReviews
-      .filter((rev) => !rev.productId || rev.productId === resolvedProductId)
-      .map((rev) => sanitizeReview(rev, resolvedProductId))
+    const allReviews: PublicProductReview[] = sortByDateDesc(
+      rawReviews
+        .filter((rev) => !rev.productId || rev.productId === resolvedProductId)
+        .map((rev) => sanitizeReview(rev, resolvedProductId)),
+      (r) => r.createdAt
+    )
 
-    const reviewCount = reviews.length
+    const reviewCount = allReviews.length
     const averageRating =
       reviewCount > 0
-        ? reviews.reduce((sum, rev) => sum + rev.rating, 0) / reviewCount
+        ? allReviews.reduce((sum, rev) => sum + rev.rating, 0) / reviewCount
         : 0
+
+    const { items: reviews, pagination } = paginateItems(allReviews, page, limit)
 
     return NextResponse.json(
       {
@@ -78,6 +85,7 @@ export async function GET(request: Request) {
         reviews,
         reviewCount,
         averageRating,
+        pagination,
       },
       {
         headers: {

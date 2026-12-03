@@ -6,7 +6,12 @@
 
 import { NextResponse } from "next/server"
 import { getProductManagerSession } from "@/lib/pm-auth"
-import { getAllOrders } from "@/lib/sheets"
+import {
+  getAllOrders,
+  getOrderStatusCountsFromSheet,
+  getPaginatedOrdersFromSheet,
+} from "@/lib/sheets"
+import { paginateItems, parsePaginationParams, sortByDateDesc } from "@/lib/pagination"
 
 export async function GET(request: Request) {
   const session = await getProductManagerSession()
@@ -17,19 +22,36 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
     const search = searchParams.get("search")?.toLowerCase().trim() || ""
-    const statusFilter = searchParams.get("status") || ""
-    const paymentFilter = searchParams.get("paymentStatus") || ""
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10))
-    const limit = Math.max(1, Math.min(100, parseInt(searchParams.get("limit") || "20", 10)))
+    const statusFilter = searchParams.get("status")?.trim() || ""
+    const paymentFilter = searchParams.get("paymentStatus")?.trim() || ""
+    const { page, limit } = parsePaginationParams(searchParams, 10)
 
-    let orders = await getAllOrders()
+    const hasFilters =
+      Boolean(search) ||
+      (Boolean(statusFilter) && statusFilter !== "All") ||
+      (Boolean(paymentFilter) && paymentFilter !== "All")
 
-    // Sort newest first
-    orders = orders.sort((a, b) => {
-      const dateA = new Date(a.createdAt || 0).getTime()
-      const dateB = new Date(b.createdAt || 0).getTime()
-      return dateB - dateA
-    })
+    if (!hasFilters) {
+      const [{ orders: paginated, pagination }, statusCounts] = await Promise.all([
+        getPaginatedOrdersFromSheet(page, limit),
+        getOrderStatusCountsFromSheet(),
+      ])
+
+      return NextResponse.json({
+        success: true,
+        orders: paginated,
+        pagination,
+        statusCounts,
+      })
+    }
+
+    let orders = sortByDateDesc(await getAllOrders(), (o) => o.createdAt)
+
+    const statusCounts: Record<string, number> = {}
+    for (const o of orders) {
+      const s = o.orderStatus || "Processing"
+      statusCounts[s] = (statusCounts[s] || 0) + 1
+    }
 
     // Filter by search (orderId, customerName, email, orderNumber)
     if (search) {
@@ -42,10 +64,16 @@ export async function GET(request: Request) {
       )
     }
 
-    // Filter by order status
+    // Filter by order status (supports single or comma-separated statuses)
     if (statusFilter && statusFilter !== "All") {
-      orders = orders.filter(
-        (o) => o.orderStatus.toLowerCase() === statusFilter.toLowerCase()
+      const allowed = new Set(
+        statusFilter
+          .split(",")
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+      )
+      orders = orders.filter((o) =>
+        allowed.has((o.orderStatus || "Pending").toLowerCase())
       )
     }
 
@@ -56,22 +84,12 @@ export async function GET(request: Request) {
       )
     }
 
-    const total = orders.length
-    const totalPages = Math.ceil(total / limit) || 1
-    const start = (page - 1) * limit
-    const paginated = orders.slice(start, start + limit)
-
-    // Compute summary counts for dashboard
-    const statusCounts: Record<string, number> = {}
-    for (const o of orders) {
-      const s = o.orderStatus || "Processing"
-      statusCounts[s] = (statusCounts[s] || 0) + 1
-    }
+    const { items: paginated, pagination } = paginateItems(orders, page, limit)
 
     return NextResponse.json({
       success: true,
       orders: paginated,
-      pagination: { page, limit, total, totalPages },
+      pagination,
       statusCounts,
     })
   } catch (err: any) {

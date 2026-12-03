@@ -20,6 +20,7 @@
 import { google } from "googleapis"
 import { cache } from "react"
 import { Category, DEFAULT_CLASPO_CATEGORIES, DEFAULT_CATEGORY_NAMES } from "./categories"
+import { buildPaginationMeta, DEFAULT_PAGE_SIZE, type PaginationMeta } from "./pagination"
 
 // ── Rate Limiting / Caching ───────────────────────────────────────────────────
 // Google Sheets has a 60 requests per minute quota. This wrapper caches results
@@ -4813,6 +4814,129 @@ export async function saveOrderShipmentCancellation(params: {
     const refreshed = await getAllOrders()
     return { order: refreshed.find((o) => o.orderId === params.orderId) ?? null }
   })
+}
+
+// ── Server-Side Sheet Range Pagination ───────────────────────────────────────
+export async function fetchSheetPageNewestFirst<T>(params: {
+  sheetName: string
+  lastCol: string
+  page: number
+  limit?: number
+  mapRow: (row: any[], rowIndex: number) => T | null
+  getCreatedAt?: (item: T) => string | undefined | null
+}): Promise<{ items: T[]; pagination: PaginationMeta }> {
+  const limit = params.limit ?? DEFAULT_PAGE_SIZE
+  if (!isSheetsConfigured()) {
+    return { items: [], pagination: buildPaginationMeta(0, params.page, limit) }
+  }
+
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    const idRes = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `${params.sheetName}!A2:A`,
+    })
+    const idRows = idRes.data.values ?? []
+    const nonEmptyRowIndices: number[] = []
+    for (let i = 0; i < idRows.length; i++) {
+      if (idRows[i]?.[0]) {
+        nonEmptyRowIndices.push(i + 2)
+      }
+    }
+
+    const total = nonEmptyRowIndices.length
+    const pagination = buildPaginationMeta(total, params.page, limit)
+    if (total === 0) {
+      return { items: [], pagination }
+    }
+
+    const newestFirstIndices = [...nonEmptyRowIndices].reverse()
+    const startOffset = (pagination.page - 1) * pagination.limit
+    const pageIndices = newestFirstIndices.slice(startOffset, startOffset + pagination.limit)
+    if (pageIndices.length === 0) {
+      return { items: [], pagination }
+    }
+
+    const minRow = Math.min(...pageIndices)
+    const maxRow = Math.max(...pageIndices)
+    const rangeRes = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: `${params.sheetName}!A${minRow}:${params.lastCol}${maxRow}`,
+    })
+    const rawRows = rangeRes.data.values ?? []
+    const rowSet = new Set(pageIndices)
+
+    const mapped: T[] = []
+    for (let offset = 0; offset < rawRows.length; offset++) {
+      const actualRowIndex = minRow + offset
+      if (!rowSet.has(actualRowIndex)) continue
+      const item = params.mapRow(rawRows[offset] ?? [], actualRowIndex)
+      if (item) mapped.push(item)
+    }
+
+    if (params.getCreatedAt) {
+      mapped.sort((a, b) => {
+        const ta = new Date(params.getCreatedAt!(a) || 0).getTime()
+        const tb = new Date(params.getCreatedAt!(b) || 0).getTime()
+        return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta)
+      })
+    } else {
+      mapped.reverse()
+    }
+
+    return { items: mapped, pagination }
+  } catch (err) {
+    console.error(`Failed paginated read for ${params.sheetName}:`, err)
+    return { items: [], pagination: buildPaginationMeta(0, params.page, limit) }
+  }
+}
+
+export async function getPaginatedOrdersFromSheet(
+  page: number,
+  limit = DEFAULT_PAGE_SIZE
+): Promise<{ orders: Order[]; pagination: PaginationMeta }> {
+  const { items, pagination } = await fetchSheetPageNewestFirst({
+    sheetName: "Orders",
+    lastCol: "AV",
+    page,
+    limit,
+    mapRow: (r, rowIndex) => {
+      const order = mapOrderRow(r, rowIndex)
+      return order.orderId ? order : null
+    },
+    getCreatedAt: (o) => o.createdAt,
+  })
+  return { orders: items, pagination }
+}
+
+export async function getOrderStatusCountsFromSheet(): Promise<Record<string, number>> {
+  if (!isSheetsConfigured()) return {}
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "Orders!A2:O",
+    })
+    const rows = res.data.values ?? []
+    const counts: Record<string, number> = {}
+    for (const r of rows) {
+      if (!r[0]) continue
+      const status = String(r[14] || "Processing").trim() || "Processing"
+      counts[status] = (counts[status] || 0) + 1
+    }
+    return counts
+  } catch (err) {
+    console.error("Failed to read order status counts:", err)
+    return {}
+  }
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────

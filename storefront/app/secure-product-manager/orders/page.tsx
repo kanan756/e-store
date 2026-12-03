@@ -1,4 +1,4 @@
-import { getAllOrders } from "@/lib/sheets"
+import { getOrderStatusCountsFromSheet, getPaginatedOrdersFromSheet } from "@/lib/sheets"
 import OrdersClient from "./OrdersClient"
 
 export const metadata = {
@@ -6,6 +6,15 @@ export const metadata = {
 }
 
 export default async function OrdersPage() {
-  const orders = await getAllOrders()
-  return <OrdersClient initialOrders={orders} />
+  const [{ orders, pagination }, statusCounts] = await Promise.all([
+    getPaginatedOrdersFromSheet(1, 10),
+    getOrderStatusCountsFromSheet(),
+  ])
+  return (
+    <OrdersClient
+      initialOrders={orders}
+      initialPagination={pagination}
+      initialStatusCounts={statusCounts}
+    />
+  )
 }

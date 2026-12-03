@@ -4,6 +4,7 @@ import { getProductManagerSession } from "@/lib/pm-auth"
 import { getBlogs, appendBlog } from "@/lib/sheets"
 import { revalidatePath } from "next/cache"
 import { stripEmoji } from "@/lib/sanitize"
+import { paginateItems, parsePaginationParams, sortByDateDesc } from "@/lib/pagination"
 
 const createBlogSchema = z.object({
   title: z.string().trim().min(2, "Title must be at least 2 characters").max(300).transform(stripEmoji),
@@ -15,16 +16,45 @@ const createBlogSchema = z.object({
   published: z.boolean().optional().default(false),
 })
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await getProductManagerSession()
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
   try {
+    const { searchParams } = new URL(request.url)
+    const { page, limit } = parsePaginationParams(searchParams, 10)
+    const statusFilter = searchParams.get("status")?.trim().toLowerCase() || "all"
+    const search = searchParams.get("search")?.trim().toLowerCase() || ""
+
     // Get ALL blogs (including drafts) for the management portal
-    const blogs = await getBlogs(false)
-    return NextResponse.json({ blogs })
+    const allBlogs = sortByDateDesc(await getBlogs(false), (b) => b.createdAt || b.publishDate)
+    const publishedCount = allBlogs.filter((b) => b.published).length
+    const counts = {
+      all: allBlogs.length,
+      published: publishedCount,
+      draft: allBlogs.length - publishedCount,
+    }
+
+    let filtered = allBlogs
+    if (statusFilter === "published") {
+      filtered = filtered.filter((b) => b.published)
+    } else if (statusFilter === "draft") {
+      filtered = filtered.filter((b) => !b.published)
+    }
+
+    if (search) {
+      filtered = filtered.filter(
+        (b) =>
+          b.title.toLowerCase().includes(search) ||
+          b.keywords.toLowerCase().includes(search) ||
+          b.slug.toLowerCase().includes(search)
+      )
+    }
+
+    const { items: paginated, pagination } = paginateItems(filtered, page, limit)
+    return NextResponse.json({ blogs: paginated, pagination, counts })
   } catch (err: any) {
     console.error("[PM] GET /api/product-manager/blogs:", err)
     return NextResponse.json({ error: "Failed to fetch blogs" }, { status: 500 })

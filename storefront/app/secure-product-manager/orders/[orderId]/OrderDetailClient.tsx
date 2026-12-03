@@ -657,6 +657,8 @@ export default function OrderDetailClient({
               borderRadius: 12,
               maxWidth: 480,
               width: "100%",
+              maxHeight: "90dvh",
+              overflowY: "auto",
               padding: 24,
               boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
             }}
@@ -745,6 +747,8 @@ export default function OrderDetailClient({
               borderRadius: 12,
               maxWidth: 460,
               width: "100%",
+              maxHeight: "90dvh",
+              overflowY: "auto",
               padding: 24,
               boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
             }}
