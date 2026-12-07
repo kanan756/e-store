@@ -6,7 +6,6 @@ import FeaturedProducts from "@/components/FeaturedProducts"
 import PromotionalBanners from "@/components/PromotionalBanners"
 import WhyUs from "@/components/WhyUs"
 import About from "@/components/About"
-import Testimonials from "@/components/Testimonials"
 import LatestBlogs from "@/components/LatestBlogs"
 import Cta from "@/components/Cta"
 import FreeShippingBanner from "@/components/FreeShippingBanner"
@@ -55,13 +54,10 @@ export default async function HomePage() {
       {/* 6. About CLASPO (Making Everyday Living Smarter, Simpler, and Better) */}
       <About />
 
-      {/* 7. Customer Reviews & Testimonials */}
-      <Testimonials />
-
-      {/* 9. Latest Blogs & Home Living Guides */}
+      {/* 7. Latest Blogs & Home Living Guides */}
       <LatestBlogs blogs={blogs} />
 
-      {/* 10. Stay Connected with CLASPO Newsletter & Support */}
+      {/* 8. Stay Connected with CLASPO Newsletter & Support */}
       <Cta />
     </>
   )
