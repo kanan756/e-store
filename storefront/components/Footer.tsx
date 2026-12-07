@@ -273,19 +273,6 @@ export default function Footer() {
                 </a>
               </div>
             </div>
-
-            <div style={{ marginTop: 24, paddingTop: 18, borderTop: "1px solid rgba(255, 255, 255, 0.12)" }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: "#DADADA", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 8 }}>
-                Secure Payment Partners
-              </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, fontSize: 11, color: "#FFFFFF" }}>
-                <span style={{ background: "rgba(255,255,255,0.08)", padding: "4px 8px", borderRadius: 4, border: "1px solid rgba(255,255,255,0.1)" }}>Razorpay</span>
-                <span style={{ background: "rgba(255,255,255,0.08)", padding: "4px 8px", borderRadius: 4, border: "1px solid rgba(255,255,255,0.1)" }}>UPI</span>
-                <span style={{ background: "rgba(255,255,255,0.08)", padding: "4px 8px", borderRadius: 4, border: "1px solid rgba(255,255,255,0.1)" }}>Mastercard</span>
-                <span style={{ background: "rgba(255,255,255,0.08)", padding: "4px 8px", borderRadius: 4, border: "1px solid rgba(255,255,255,0.1)" }}>Amex</span>
-                <span style={{ background: "rgba(255,255,255,0.08)", padding: "4px 8px", borderRadius: 4, border: "1px solid rgba(255,255,255,0.1)" }}>Apple Pay</span>
-              </div>
-            </div>
           </div>
         </div>
 
