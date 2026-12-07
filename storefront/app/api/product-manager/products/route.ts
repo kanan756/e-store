@@ -61,8 +61,17 @@ const packOptionSchema = z.object({
   id: z.string().min(1),
   quantity: z.number().int().min(1, "Pack quantity must be at least 1").max(10000),
   label: z.string().trim().min(1, "Pack label is required").max(60),
+  status: z.enum(["Active", "Inactive"]).optional(),
   price: z.number().min(0, "Pack price cannot be negative"),
   discountPrice: z.number().min(0, "Pack discount price cannot be negative").optional().nullable(),
+  grossAmount: z.number().min(0).optional().nullable(),
+  discountAmount: z.number().min(0).optional().nullable(),
+  discountPercent: z.number().min(0).max(100).optional().nullable(),
+  taxableValue: z.number().min(0).optional().nullable(),
+  igstRate: z.number().min(0).optional().nullable(),
+  igstAmount: z.number().min(0).optional().nullable(),
+  cgstAmount: z.number().min(0).optional().nullable(),
+  cess: z.number().min(0).optional().nullable(),
   available: z.boolean().default(true),
   activeStock: z.number().int().min(0, "Pack active stock cannot be negative").optional().nullable(),
   stock: z.number().int().min(0, "Pack stock cannot be negative").optional().nullable(),
@@ -91,6 +100,14 @@ const createProductSchema = z
     height: z.number().positive("Height must be a positive number (cm)").optional().nullable(),
     actualWeight: z.number().positive("Actual weight must be a positive number").optional().nullable(),
     weightUnit: z.enum(["g", "kg"]).default("g"),
+    hsn: z.string().trim().min(1, "HSN code is required").max(20),
+    igstRate: z.number().min(0, "IGST rate cannot be negative"),
+    cess: z.number().min(0, "CESS cannot be negative"),
+    grossAmount: z.number().min(0, "Gross Amount cannot be negative"),
+    discountAmount: z.number().min(0, "Discount Amount cannot be negative"),
+    taxableValue: z.number().min(0, "Taxable Value cannot be negative"),
+    igstAmount: z.number().min(0, "IGST Amount cannot be negative"),
+    cgstAmount: z.number().min(0, "CGST Amount cannot be negative"),
     status: z.enum(["Active", "Inactive"]).default("Active"),
     primaryImage: z.string().optional(),
     additionalImages: z.array(mediaItemSchema).default([]),
@@ -276,8 +293,11 @@ export async function POST(request: Request) {
       .sort((a, b) => a.quantity - b.quantity)
       .map((p) => {
         const packActive = p.activeStock ?? p.stock ?? null
+        const packStatus = p.status ?? (p.available === false ? "Inactive" : "Active")
         return {
           ...p,
+          status: packStatus,
+          available: packStatus === "Active",
           activeStock: packActive,
           stock: packActive,
         }
@@ -309,6 +329,14 @@ export async function POST(request: Request) {
       height: data.height ?? undefined,
       actualWeight: data.actualWeight ?? undefined,
       weightUnit: data.weightUnit,
+      hsn: data.hsn,
+      igstRate: data.igstRate,
+      cess: data.cess,
+      grossAmount: data.grossAmount,
+      discountAmount: data.discountAmount,
+      taxableValue: data.taxableValue,
+      igstAmount: data.igstAmount,
+      cgstAmount: data.cgstAmount,
     })
 
     revalidatePath("/")

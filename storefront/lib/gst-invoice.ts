@@ -1,0 +1,311 @@
+import type { Order, Product } from "./sheets"
+
+export const SELLER_DETAILS = {
+  companyName: "CLASPO UTILITIES PRIVATE LIMITED",
+  address: "306, Radhe Kishan Arista, oppo. Hirabhai Tower, Maninagar, Ahmedabad, Gujarat - 380008",
+  state: "Gujarat",
+  email: "info@claspo.store",
+  phone: "+91 76228 79463",
+} as const
+
+export interface GstInvoiceLineItem {
+  productId: string
+  productName: string
+  description: string
+  hsn: string
+  quantity: number
+  grossAmount: number
+  discountAmount: number
+  taxableValue: number
+  igstRate: number
+  igst: number
+  cgst: number
+  sgst: number
+  cessRate: number
+  cess: number
+  total: number
+}
+
+export interface GstInvoiceData {
+  orderId: string
+  orderNumber: string
+  orderDate: string
+  invoiceNumber: string
+  invoiceDate: string
+  soldBy: typeof SELLER_DETAILS
+  customerName: string
+  email: string
+  phoneNumber: string
+  billingAddress: string
+  shippingAddress: string
+  isIntraState: boolean
+  items: GstInvoiceLineItem[]
+  summary: {
+    grossAmount: number
+    totalDiscountAmount: number
+    totalTaxableValue: number
+    totalIgst: number
+    totalCgst: number
+    totalSgst: number
+    totalCess: number
+    handlingCharges: number
+    walletDiscount: number
+    grandTotal: number
+  }
+}
+
+function round2(n: number): number {
+  return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100
+}
+
+export function isIntraStateGujarat(address?: string, pincode?: string): boolean {
+  const addr = (address || "").toLowerCase()
+  if (addr.includes("gujarat") || addr.includes("ahmedabad") || addr.includes("surat") || addr.includes("vadodara") || addr.includes("rajkot")) {
+    return true
+  }
+  const pin = (pincode || "").trim()
+  if (/^(36|37|38|39)\d{4}$/.test(pin)) {
+    return true
+  }
+  const pinMatch = addr.match(/\b(3[6-9]\d{4})\b/)
+  return Boolean(pinMatch)
+}
+
+export function generateUniqueInvoiceNumber(
+  existingOrders: Array<{ invoiceNumber?: string }>,
+  referenceDate?: string
+): string {
+  const d = referenceDate ? new Date(referenceDate) : new Date()
+  const year = Number.isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear()
+  const prefix = `INV-${year}-`
+  const used = new Set<string>()
+  let maxSeq = 0
+
+  for (const o of existingOrders) {
+    const inv = (o.invoiceNumber || "").trim()
+    if (!inv) continue
+    used.add(inv)
+    if (inv.startsWith(prefix)) {
+      const seq = parseInt(inv.slice(prefix.length), 10)
+      if (Number.isFinite(seq) && seq > maxSeq) {
+        maxSeq = seq
+      }
+    }
+  }
+
+  let next = maxSeq + 1
+  let candidate = `${prefix}${String(next).padStart(4, "0")}`
+  while (used.has(candidate)) {
+    next++
+    candidate = `${prefix}${String(next).padStart(4, "0")}`
+  }
+  return candidate
+}
+
+interface RawOrderItem {
+  productId?: string
+  id?: string
+  name?: string
+  description?: string
+  shortDescription?: string
+  hsn?: string
+  colorName?: string
+  cname?: string
+  packLabel?: string
+  packQuantity?: number
+  quantity?: number
+  qty?: number
+  regularPrice?: number
+  discountPrice?: number | null
+  effectivePrice?: number
+  igstRate?: number
+  cess?: number
+  grossAmount?: number
+  discountAmount?: number
+  taxableValue?: number
+  igstAmount?: number
+  cgstAmount?: number
+}
+
+function parseRawOrderItems(itemsField: string): RawOrderItem[] {
+  if (!itemsField) return []
+  const trimmed = itemsField.trim()
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (Array.isArray(parsed)) return parsed
+    } catch {
+      // fall through to text parser
+    }
+  }
+  return trimmed
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((segment) => {
+      const m = segment.match(/^(.+)\s+x(\d+)$/i)
+      return {
+        name: m ? m[1].trim() : segment,
+        quantity: m ? Math.max(1, parseInt(m[2], 10)) : 1,
+      }
+    })
+}
+
+export function buildGstInvoiceFromOrder(
+  order: Order,
+  catalogProducts: Product[] = [],
+  overrideInvoiceNumber?: string,
+  overrideInvoiceDate?: string
+): GstInvoiceData {
+  // Return frozen snapshot if already persisted on the order
+  if (order.invoiceSnapshot && order.invoiceSnapshot.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(order.invoiceSnapshot) as GstInvoiceData
+      if (parsed && Array.isArray(parsed.items) && parsed.summary) {
+        return {
+          ...parsed,
+          invoiceNumber: order.invoiceNumber || overrideInvoiceNumber || parsed.invoiceNumber,
+          invoiceDate: order.invoiceDate || overrideInvoiceDate || parsed.invoiceDate,
+        }
+      }
+    } catch {
+      // rebuild if snapshot JSON is corrupted
+    }
+  }
+
+  const rawItems = parseRawOrderItems(order.items || order.product)
+  const billingAddress = order.billingAddress || order.shippingAddress || ""
+  const shippingAddress = order.shippingAddress || billingAddress
+  const intraState = isIntraStateGujarat(shippingAddress, order.deliveryPincode)
+
+  const items: GstInvoiceLineItem[] = rawItems.map((raw) => {
+    const qty = Math.max(1, Math.floor(Number(raw.quantity ?? raw.qty) || 1))
+    const matched =
+      (raw.productId || raw.id
+        ? catalogProducts.find((p) => p.productId === (raw.productId || raw.id) || p.id === (raw.productId || raw.id))
+        : undefined) ||
+      (raw.name
+        ? catalogProducts.find((p) => p.name.trim().toLowerCase() === raw.name!.trim().toLowerCase())
+        : undefined)
+
+    const baseName = raw.name || matched?.name || "Product"
+    const variantParts = [raw.packLabel, raw.colorName || raw.cname].filter(Boolean)
+    const productName = variantParts.length > 0 ? `${baseName} (${variantParts.join(", ")})` : baseName
+
+    const description =
+      (raw.description || raw.shortDescription || matched?.shortDescription || matched?.description || "").trim() ||
+      "—"
+    const hsn = (raw.hsn || matched?.hsn || "").trim()
+
+    const unitGross =
+      raw.grossAmount != null && Number.isFinite(Number(raw.grossAmount))
+        ? Number(raw.grossAmount)
+        : raw.regularPrice != null && Number.isFinite(Number(raw.regularPrice))
+          ? Number(raw.regularPrice)
+          : matched?.grossAmount ?? matched?.price ?? 0
+
+    const unitEffective =
+      raw.effectivePrice != null && Number.isFinite(Number(raw.effectivePrice))
+        ? Number(raw.effectivePrice)
+        : matched
+          ? matched.discountPrice != null && matched.discountPrice > 0 && matched.discountPrice < matched.price
+            ? matched.discountPrice
+            : matched.price
+          : unitGross
+
+    const unitDiscount =
+      raw.discountAmount != null && Number.isFinite(Number(raw.discountAmount))
+        ? Number(raw.discountAmount)
+        : matched?.discountAmount != null
+          ? matched.discountAmount
+          : Math.max(0, unitGross - unitEffective)
+
+    const grossAmount = round2(unitGross * qty)
+    const discountAmount = round2(unitDiscount * qty)
+    const taxableValue = round2(Math.max(0, grossAmount - discountAmount))
+
+    const igstRate = Number(raw.igstRate ?? matched?.igstRate ?? 0) || 0
+    const cessRate = Number(raw.cess ?? matched?.cess ?? 0) || 0
+
+    const unitIgst =
+      raw.igstAmount != null && Number.isFinite(Number(raw.igstAmount))
+        ? Number(raw.igstAmount)
+        : matched?.igstAmount ?? 0
+    const unitCgst =
+      raw.cgstAmount != null && Number.isFinite(Number(raw.cgstAmount))
+        ? Number(raw.cgstAmount)
+        : matched?.cgstAmount ?? 0
+
+    let igst = 0
+    let cgst = 0
+    let sgst = 0
+
+    if (intraState) {
+      cgst = round2(unitCgst * qty)
+      sgst = cgst
+    } else {
+      igst = round2(unitIgst * qty)
+    }
+
+    const cess = cessRate > 0 ? round2((taxableValue * cessRate) / 100) : 0
+    const total = round2(taxableValue + igst + cgst + sgst + cess)
+
+    return {
+      productId: raw.productId || raw.id || matched?.productId || matched?.id || "",
+      productName,
+      description,
+      hsn,
+      quantity: qty,
+      grossAmount,
+      discountAmount,
+      taxableValue,
+      igstRate,
+      igst,
+      cgst,
+      sgst,
+      cessRate,
+      cess,
+      total,
+    }
+  })
+
+  const totalGross = round2(items.reduce((s, i) => s + i.grossAmount, 0))
+  const totalDiscount = round2(items.reduce((s, i) => s + i.discountAmount, 0))
+  const totalTaxable = round2(items.reduce((s, i) => s + i.taxableValue, 0))
+  const totalIgst = round2(items.reduce((s, i) => s + i.igst, 0))
+  const totalCgst = round2(items.reduce((s, i) => s + i.cgst, 0))
+  const totalSgst = round2(items.reduce((s, i) => s + i.sgst, 0))
+  const totalCess = round2(items.reduce((s, i) => s + i.cess, 0))
+  const handlingCharges = round2(order.shippingCharge || 0)
+  const walletDiscount = round2(order.discount || 0)
+  const itemsTotal = round2(items.reduce((s, i) => s + i.total, 0))
+  const grandTotal = round2(itemsTotal + handlingCharges)
+
+  return {
+    orderId: order.orderId,
+    orderNumber: order.orderNumber || "",
+    orderDate: order.createdAt || new Date().toISOString(),
+    invoiceNumber: order.invoiceNumber || overrideInvoiceNumber || "",
+    invoiceDate: order.invoiceDate || overrideInvoiceDate || order.createdAt || new Date().toISOString(),
+    soldBy: SELLER_DETAILS,
+    customerName: order.customerName || "Customer",
+    email: order.email || "",
+    phoneNumber: order.phoneNumber || "",
+    billingAddress,
+    shippingAddress,
+    isIntraState: intraState,
+    items,
+    summary: {
+      grossAmount: totalGross,
+      totalDiscountAmount: totalDiscount,
+      totalTaxableValue: totalTaxable,
+      totalIgst,
+      totalCgst,
+      totalSgst,
+      totalCess,
+      handlingCharges,
+      walletDiscount,
+      grandTotal,
+    },
+  }
+}

@@ -176,6 +176,10 @@ export const REQUIRED_SHEETS = {
     "cancellationStatus",
     "cancellationReason",
     "cancellationDate",
+    "invoiceNumber",
+    "invoiceDate",
+    "billingAddress",
+    "invoiceSnapshot",
   ],
   ShipmentEvents: [
     "eventId",
@@ -269,6 +273,14 @@ export const STORE_SHEETS = {
     "actualWeight",
     "weightUnit",
     "packOptions",
+    "hsn",
+    "igstRate",
+    "cess",
+    "grossAmount",
+    "discountAmount",
+    "taxableValue",
+    "igstAmount",
+    "cgstAmount",
   ],
   Blogs: [
     "blogId",
@@ -433,6 +445,11 @@ export interface Order {
   cancellationStatus?: string
   cancellationReason?: string
   cancellationDate?: string
+  // GST Tax Invoice fields
+  invoiceNumber?: string
+  invoiceDate?: string
+  billingAddress?: string
+  invoiceSnapshot?: string
 }
 
 export interface ShipmentEventRecord {
@@ -532,8 +549,17 @@ export interface ProductPackOption {
   id: string
   quantity: number
   label: string
+  status?: "Active" | "Inactive"
   price: number
   discountPrice?: number | null
+  grossAmount?: number | null
+  discountAmount?: number | null
+  discountPercent?: number | null
+  taxableValue?: number | null
+  igstRate?: number | null
+  igstAmount?: number | null
+  cgstAmount?: number | null
+  cess?: number | null
   available: boolean
   activeStock?: number | null
   stock?: number | null
@@ -585,6 +611,15 @@ export interface Product {
   height?: number
   actualWeight?: number
   weightUnit?: "g" | "kg" | string
+  // GST & Tax details
+  hsn?: string
+  igstRate?: number
+  cess?: number
+  grossAmount?: number
+  discountAmount?: number
+  taxableValue?: number
+  igstAmount?: number
+  cgstAmount?: number
 }
 
 export interface Blog {
@@ -1459,6 +1494,11 @@ export async function appendOrder(orderData: {
   cancellationStatus?: string
   cancellationReason?: string
   cancellationDate?: string
+  // GST Tax Invoice fields
+  invoiceNumber?: string
+  invoiceDate?: string
+  billingAddress?: string
+  invoiceSnapshot?: string
 }): Promise<string> {
   const orderId = orderData.orderId || `ORD-${Date.now()}`
   const orderNumber = orderData.orderNumber || `CLS-${Date.now().toString().slice(-6)}`
@@ -1489,6 +1529,59 @@ export async function appendOrder(orderData: {
   const transactionId = orderData.transactionId || orderData.paymentId || ""
   const now = new Date().toISOString()
   const acceptedAt = orderStatus === "Accepted" ? now : ""
+
+  let resolvedInvoiceNumber = (orderData.invoiceNumber || "").trim()
+  const resolvedInvoiceDate = orderData.invoiceDate || now
+  const resolvedBillingAddress = orderData.billingAddress || orderData.shippingAddress || ""
+  let resolvedInvoiceSnapshot = orderData.invoiceSnapshot || ""
+
+  if (!resolvedInvoiceNumber || !resolvedInvoiceSnapshot) {
+    try {
+      const { generateUniqueInvoiceNumber, buildGstInvoiceFromOrder } = await import("./gst-invoice")
+      if (!resolvedInvoiceNumber) {
+        const existingOrders = await getAllOrders().catch(() => [])
+        resolvedInvoiceNumber = generateUniqueInvoiceNumber(existingOrders, resolvedInvoiceDate)
+      }
+      if (!resolvedInvoiceSnapshot) {
+        const catalogProducts = await getProducts(true).catch(() => [])
+        const snapshot = buildGstInvoiceFromOrder(
+          {
+            orderId,
+            userId: resolvedUserId,
+            orderNumber,
+            customerName: orderData.customerName,
+            email: cleanEmail,
+            phoneNumber: orderData.phoneNumber || "",
+            shippingAddress: orderData.shippingAddress || "",
+            billingAddress: resolvedBillingAddress,
+            items,
+            product: items,
+            subtotal,
+            shippingCharge,
+            discount,
+            totalAmount,
+            amount: totalAmount,
+            paymentMethod,
+            paymentStatus,
+            orderStatus,
+            status: orderStatus,
+            transactionId,
+            createdAt: now,
+            updatedAt: now,
+            deliveryPincode: orderData.deliveryPincode || "",
+          },
+          catalogProducts,
+          resolvedInvoiceNumber,
+          resolvedInvoiceDate
+        )
+        resolvedInvoiceSnapshot = JSON.stringify(snapshot)
+      }
+    } catch {
+      if (!resolvedInvoiceNumber) {
+        resolvedInvoiceNumber = `INV-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`
+      }
+    }
+  }
 
   const orderRecord: Order = {
     orderId,
@@ -1532,7 +1625,7 @@ export async function appendOrder(orderData: {
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: "Orders!A:AV",
+    range: "Orders!A:AZ",
     valueInputOption: "RAW",
     requestBody: {
       values: [
@@ -1585,6 +1678,10 @@ export async function appendOrder(orderData: {
           "", // cancellationStatus
           "", // cancellationReason
           "", // cancellationDate
+          resolvedInvoiceNumber,
+          resolvedInvoiceDate,
+          resolvedBillingAddress,
+          resolvedInvoiceSnapshot,
         ],
       ],
     },
@@ -1674,6 +1771,10 @@ function mapOrderRow(r: any[], rowIndex: number): Order {
     cancellationStatus: r[45] ?? "",
     cancellationReason: r[46] ?? "",
     cancellationDate: r[47] ?? "",
+    invoiceNumber: r[48] ?? "",
+    invoiceDate: r[49] ?? "",
+    billingAddress: r[50] ?? "",
+    invoiceSnapshot: r[51] ?? "",
   }
 }
 
@@ -1691,7 +1792,7 @@ export const getOrdersByEmail = withTTL(async (email: string): Promise<Order[]> 
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:AV",
+      range: "Orders!A2:AZ",
     })
 
     const rows = res.data.values ?? []
@@ -1717,7 +1818,7 @@ export const getOrdersByUserId = withTTL(async (userId: string): Promise<Order[]
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:AV",
+      range: "Orders!A2:AZ",
     })
 
     const rows = res.data.values ?? []
@@ -1743,7 +1844,7 @@ export const getAllOrders = withTTL(async (): Promise<Order[]> => {
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:AV",
+      range: "Orders!A2:AZ",
     })
 
     const rows = res.data.values ?? []
@@ -1764,6 +1865,65 @@ export const getOrderByPaymentId = withTTL(async (paymentId: string): Promise<Or
     ) ?? null
   )
 })
+
+export async function ensureOrderInvoice(orderIdOrPaymentId: string): Promise<{
+  order: Order
+  invoice: import("./gst-invoice").GstInvoiceData
+} | null> {
+  const orders = await getAllOrders()
+  const order =
+    orders.find(
+      (o) =>
+        o.orderId === orderIdOrPaymentId ||
+        o.transactionId === orderIdOrPaymentId ||
+        (o.comments && o.comments.includes(orderIdOrPaymentId))
+    ) ?? null
+
+  if (!order) return null
+
+  const { buildGstInvoiceFromOrder, generateUniqueInvoiceNumber } = await import("./gst-invoice")
+
+  if (order.invoiceNumber && order.invoiceSnapshot) {
+    return {
+      order,
+      invoice: buildGstInvoiceFromOrder(order),
+    }
+  }
+
+  const catalogProducts = await getProducts(true).catch(() => [])
+  const invoiceNumber = order.invoiceNumber || generateUniqueInvoiceNumber(orders, order.createdAt)
+  const invoiceDate = order.invoiceDate || order.createdAt || new Date().toISOString()
+  const billingAddress = order.billingAddress || order.shippingAddress || ""
+  const invoice = buildGstInvoiceFromOrder(order, catalogProducts, invoiceNumber, invoiceDate)
+  const snapshotJson = JSON.stringify(invoice)
+
+  if (isSheetsConfigured() && order.rowIndex) {
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    await ensureAllSheetsInitialized()
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `Orders!AW${order.rowIndex}:AZ${order.rowIndex}`,
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[invoiceNumber, invoiceDate, billingAddress, snapshotJson]],
+      },
+    })
+    invalidateOrdersCache()
+  }
+
+  return {
+    order: {
+      ...order,
+      invoiceNumber,
+      invoiceDate,
+      billingAddress,
+      invoiceSnapshot: snapshotJson,
+    },
+    invoice,
+  }
+}
 
 export async function updateOrderStatus(
   rowIndex: number,
@@ -1898,7 +2058,7 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
 
       const res = await sheets.spreadsheets.values.get({
         spreadsheetId,
-        range: "Products!A1:AA",
+        range: "Products!A1:AI",
       })
 
       const allRows = res.data.values ?? []
@@ -2035,13 +2195,28 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
                       const rawDisc = p.discountPrice !== undefined && p.discountPrice !== null && p.discountPrice !== "" && Number.isFinite(Number(p.discountPrice))
                         ? Math.max(0, Number(p.discountPrice))
                         : null
+                      const numOrNull = (v: unknown): number | null =>
+                        v !== undefined && v !== null && v !== "" && Number.isFinite(Number(v))
+                          ? Math.max(0, Number(v))
+                          : null
+                      const packStatus: "Active" | "Inactive" =
+                        p.status === "Inactive" || p.available === false ? "Inactive" : "Active"
                       return {
                         id: typeof p.id === "string" && p.id ? p.id : `pack_${qty}_${idx}`,
                         quantity: qty,
                         label,
+                        status: packStatus,
                         price: packPrice,
                         discountPrice: rawDisc !== null && rawDisc > 0 ? rawDisc : null,
-                        available: p.available !== false,
+                        grossAmount: numOrNull(p.grossAmount) ?? packPrice,
+                        discountAmount: numOrNull(p.discountAmount),
+                        discountPercent: numOrNull(p.discountPercent),
+                        taxableValue: numOrNull(p.taxableValue),
+                        igstRate: numOrNull(p.igstRate),
+                        igstAmount: numOrNull(p.igstAmount),
+                        cgstAmount: numOrNull(p.cgstAmount),
+                        cess: numOrNull(p.cess),
+                        available: packStatus === "Active",
                         activeStock: p.activeStock !== undefined && p.activeStock !== null && p.activeStock !== "" && Number.isFinite(Number(p.activeStock))
                           ? Math.max(0, Math.floor(Number(p.activeStock)))
                           : null,
@@ -2067,6 +2242,16 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
                 }
               }
             } catch {}
+
+            // GST & Tax details (columns AB-AI, indices 27-34)
+            const hsn = (r[27] || "").trim() || undefined
+            const igstRate = parseSheetNumber(r[28]) ?? undefined
+            const cess = parseSheetNumber(r[29]) ?? undefined
+            const grossAmount = parseSheetNumber(r[30]) ?? undefined
+            const discountAmount = parseSheetNumber(r[31]) ?? undefined
+            const taxableValue = parseSheetNumber(r[32]) ?? undefined
+            const igstAmount = parseSheetNumber(r[33]) ?? undefined
+            const cgstAmount = parseSheetNumber(r[34]) ?? undefined
 
             return {
               rowIndex,
@@ -2105,6 +2290,14 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
               height,
               actualWeight,
               weightUnit,
+              hsn,
+              igstRate,
+              cess,
+              grossAmount,
+              discountAmount,
+              taxableValue,
+              igstAmount,
+              cgstAmount,
             }
           } else {
             // Legacy 8-column layout
@@ -2231,6 +2424,14 @@ export async function createProduct(product: {
   height?: number
   actualWeight?: number
   weightUnit?: "g" | "kg" | string
+  hsn?: string
+  igstRate?: number
+  cess?: number
+  grossAmount?: number
+  discountAmount?: number
+  taxableValue?: number
+  igstAmount?: number
+  cgstAmount?: number
 }): Promise<Product> {
   if (!isSheetsConfigured()) throw new Error("Google Sheets not configured")
   await ensureAllSheetsInitialized()
@@ -2264,11 +2465,19 @@ export async function createProduct(product: {
   const heightVal = product.height != null && product.height > 0 ? product.height : ""
   const actualWeightVal = product.actualWeight != null && product.actualWeight > 0 ? product.actualWeight : ""
   const weightUnitVal = product.weightUnit || (actualWeightVal ? "g" : "")
+  const hsnVal = (product.hsn || "").trim()
+  const igstRateVal = product.igstRate != null ? product.igstRate : ""
+  const cessVal = product.cess != null ? product.cess : ""
+  const grossAmountVal = product.grossAmount != null ? product.grossAmount : ""
+  const discountAmountVal = product.discountAmount != null ? product.discountAmount : ""
+  const taxableValueVal = product.taxableValue != null ? product.taxableValue : ""
+  const igstAmountVal = product.igstAmount != null ? product.igstAmount : ""
+  const cgstAmountVal = product.cgstAmount != null ? product.cgstAmount : ""
   const now = new Date().toISOString()
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: "Products!A:AA",
+    range: "Products!A:AI",
     valueInputOption: "RAW",
     requestBody: {
       values: [
@@ -2300,6 +2509,14 @@ export async function createProduct(product: {
           actualWeightVal,
           weightUnitVal,
           packOptionsJson,
+          hsnVal,
+          igstRateVal,
+          cessVal,
+          grossAmountVal,
+          discountAmountVal,
+          taxableValueVal,
+          igstAmountVal,
+          cgstAmountVal,
         ],
       ],
     },
@@ -2341,6 +2558,14 @@ export async function createProduct(product: {
     height: typeof heightVal === "number" ? heightVal : undefined,
     actualWeight: typeof actualWeightVal === "number" ? actualWeightVal : undefined,
     weightUnit: weightUnitVal || undefined,
+    hsn: hsnVal || undefined,
+    igstRate: typeof igstRateVal === "number" ? igstRateVal : undefined,
+    cess: typeof cessVal === "number" ? cessVal : undefined,
+    grossAmount: typeof grossAmountVal === "number" ? grossAmountVal : undefined,
+    discountAmount: typeof discountAmountVal === "number" ? discountAmountVal : undefined,
+    taxableValue: typeof taxableValueVal === "number" ? taxableValueVal : undefined,
+    igstAmount: typeof igstAmountVal === "number" ? igstAmountVal : undefined,
+    cgstAmount: typeof cgstAmountVal === "number" ? cgstAmountVal : undefined,
   }
 }
 
@@ -2383,6 +2608,14 @@ export async function updateProductById(
   const updatedHeight = updates.height !== undefined ? updates.height : existing.height
   const updatedWeight = updates.actualWeight !== undefined ? updates.actualWeight : existing.actualWeight
   const updatedWeightUnit = updates.weightUnit !== undefined ? updates.weightUnit : (existing.weightUnit || (updatedWeight ? "g" : ""))
+  const updatedHsn = updates.hsn !== undefined ? updates.hsn.trim() : (existing.hsn ?? "")
+  const updatedIgstRate = updates.igstRate !== undefined ? updates.igstRate : existing.igstRate
+  const updatedCess = updates.cess !== undefined ? updates.cess : existing.cess
+  const updatedGrossAmount = updates.grossAmount !== undefined ? updates.grossAmount : existing.grossAmount
+  const updatedDiscountAmount = updates.discountAmount !== undefined ? updates.discountAmount : existing.discountAmount
+  const updatedTaxableValue = updates.taxableValue !== undefined ? updates.taxableValue : existing.taxableValue
+  const updatedIgstAmount = updates.igstAmount !== undefined ? updates.igstAmount : existing.igstAmount
+  const updatedCgstAmount = updates.cgstAmount !== undefined ? updates.cgstAmount : existing.cgstAmount
 
   const rowValues = [
     existing.id,
@@ -2412,11 +2645,19 @@ export async function updateProductById(
     updatedWeight != null && updatedWeight > 0 ? updatedWeight : "",
     updatedWeightUnit || "",
     JSON.stringify(updatedPackOptions),
+    updatedHsn,
+    updatedIgstRate != null ? updatedIgstRate : "",
+    updatedCess != null ? updatedCess : "",
+    updatedGrossAmount != null ? updatedGrossAmount : "",
+    updatedDiscountAmount != null ? updatedDiscountAmount : "",
+    updatedTaxableValue != null ? updatedTaxableValue : "",
+    updatedIgstAmount != null ? updatedIgstAmount : "",
+    updatedCgstAmount != null ? updatedCgstAmount : "",
   ]
 
   await sheets.spreadsheets.values.update({
     spreadsheetId,
-    range: `Products!A${existing.rowIndex}:AA${existing.rowIndex}`,
+    range: `Products!A${existing.rowIndex}:AI${existing.rowIndex}`,
     valueInputOption: "RAW",
     requestBody: {
       values: [rowValues],
@@ -2457,6 +2698,14 @@ export async function updateProductById(
     height: typeof updatedHeight === "number" ? updatedHeight : undefined,
     actualWeight: typeof updatedWeight === "number" ? updatedWeight : undefined,
     weightUnit: updatedWeightUnit || undefined,
+    hsn: updatedHsn || undefined,
+    igstRate: typeof updatedIgstRate === "number" ? updatedIgstRate : undefined,
+    cess: typeof updatedCess === "number" ? updatedCess : undefined,
+    grossAmount: typeof updatedGrossAmount === "number" ? updatedGrossAmount : undefined,
+    discountAmount: typeof updatedDiscountAmount === "number" ? updatedDiscountAmount : undefined,
+    taxableValue: typeof updatedTaxableValue === "number" ? updatedTaxableValue : undefined,
+    igstAmount: typeof updatedIgstAmount === "number" ? updatedIgstAmount : undefined,
+    cgstAmount: typeof updatedCgstAmount === "number" ? updatedCgstAmount : undefined,
   }
 }
 

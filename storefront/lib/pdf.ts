@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit";
 import path from "path";
 import fs from "fs";
+import type { GstInvoiceData } from "./gst-invoice";
 
 export interface InvoiceLineItem {
   name: string;
@@ -8,170 +9,290 @@ export interface InvoiceLineItem {
   unitPrice: number; // 0 means price unknown
 }
 
-export async function generateInvoicePdf({
-  orderId,
-  customerName,
-  email,
-  items,
-  amount,
-  date = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }),
-}: {
+export interface LegacyInvoiceInput {
   orderId: string;
   customerName: string;
   email: string;
   items: InvoiceLineItem[];
   amount: number;
   date?: string;
-}): Promise<Buffer> {
+}
+
+function formatInrDate(isoOrDate?: string): string {
+  if (!isoOrDate) {
+    return new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" });
+  }
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return isoOrDate;
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  });
+}
+
+export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     try {
-      const doc = new PDFDocument({ margin: 0, size: "A4" });
+      const doc = new PDFDocument({ margin: 36, size: "A4" });
       const buffers: Buffer[] = [];
 
       doc.on("data", buffers.push.bind(buffers));
       doc.on("end", () => resolve(Buffer.concat(buffers)));
       doc.on("error", reject);
 
-      const PRIMARY_COLOR = "#F36B12";
-      const SECONDARY_COLOR = "#303638";
-      const TEXT_MAIN = "#17191C";
-      const TEXT_MUTED = "#747474";
+      const PRIMARY = "#F36B12";
+      const DARK = "#17191C";
+      const MUTED = "#6B7280";
+      const BORDER = "#E5E7EB";
+      const BG_LIGHT = "#F9FAFB";
 
-      // PDFKit's built-in Helvetica uses WinAnsiEncoding which does not include the ₹ glyph
+      // PDFKit's built-in Helvetica uses WinAnsiEncoding (no ₹ glyph)
       const fmt = (n: number) =>
-        `Rs. ${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        `Rs. ${(Number.isFinite(n) ? n : 0).toLocaleString("en-IN", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`;
 
       // Top accent bar
-      doc.rect(0, 0, doc.page.width, 12).fill(PRIMARY_COLOR);
+      doc.rect(0, 0, doc.page.width, 8).fill(PRIMARY);
 
-      doc.y = 50;
-      doc.x = 50;
-
+      // Header: Logo + Sold By
       const logoPath = path.join(process.cwd(), "public", "images", "claspo-latest-logo.png");
       if (fs.existsSync(logoPath)) {
-        doc.image(logoPath, 50, 40, { fit: [140, 70] });
+        doc.image(logoPath, 36, 24, { fit: [120, 46] });
       } else {
-        doc.fillColor(PRIMARY_COLOR).font("Helvetica-Bold").fontSize(24).text("CLASPO", 50, 50);
+        doc.fillColor(PRIMARY).font("Helvetica-Bold").fontSize(20).text("CLASPO", 36, 28);
       }
 
-      doc.fillColor(TEXT_MAIN).font("Helvetica-Bold").fontSize(12).text("CLASPO", 300, 50, { align: "right", width: 245 });
-      doc.fillColor(TEXT_MUTED).font("Helvetica").fontSize(10)
-        .text("306, Radhe Kishan Arista, oppo. Hirabhai Tower, Maninagar, Ahmedabad, Gujarat - 380008", { align: "right", width: 245 })
-        .text("info@claspo.store", { align: "right", width: 245 })
-        .text("+91 76228 79463", { align: "right", width: 245 });
+      doc.fillColor(DARK).font("Helvetica-Bold").fontSize(10)
+        .text(`Sold By: ${invoice.soldBy.companyName}`, 240, 24, { align: "right", width: 319 });
+      doc.fillColor(MUTED).font("Helvetica").fontSize(8.5)
+        .text(invoice.soldBy.address, 240, 38, { align: "right", width: 319 })
+        .text(`${invoice.soldBy.email}  |  ${invoice.soldBy.phone}`, 240, doc.y + 2, { align: "right", width: 319 });
 
-      doc.moveDown(3);
+      // Title + Meta Box
+      const metaTop = 86;
+      doc.fillColor(PRIMARY).font("Helvetica-Bold").fontSize(18).text("TAX INVOICE", 36, metaTop);
+      doc.fillColor(MUTED).font("Helvetica").fontSize(8.5)
+        .text(
+          invoice.isIntraState ? "Supply Type: Intra-State (Gujarat - CGST + SGST)" : "Supply Type: Inter-State (IGST)",
+          36,
+          metaTop + 21
+        );
 
-      doc.y = 150;
-      doc.fillColor(PRIMARY_COLOR).font("Helvetica-Bold").fontSize(28).text("INVOICE", 50, 150);
+      doc.rect(310, metaTop - 4, 249, 44).fillAndStroke(BG_LIGHT, BORDER);
+      doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(8)
+        .text("INVOICE NO:", 318, metaTop + 3)
+        .text("INVOICE DATE:", 318, metaTop + 15)
+        .text("ORDER ID:", 318, metaTop + 27);
+      doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8.5)
+        .text(invoice.invoiceNumber || "—", 390, metaTop + 3, { align: "right", width: 161 });
+      doc.font("Helvetica").fontSize(8.5)
+        .text(formatInrDate(invoice.invoiceDate), 390, metaTop + 15, { align: "right", width: 161 })
+        .text(`${invoice.orderId} (${formatInrDate(invoice.orderDate)})`, 390, metaTop + 27, { align: "right", width: 161 });
 
-      doc.moveTo(50, 185).lineTo(545, 185).lineWidth(2).strokeColor(SECONDARY_COLOR).stroke();
+      // Billing & Shipping Addresses
+      const addrTop = 142;
+      const boxW = 255;
+      doc.rect(36, addrTop, boxW, 74).fillAndStroke("#FFFFFF", BORDER);
+      doc.rect(304, addrTop, boxW, 74).fillAndStroke("#FFFFFF", BORDER);
 
-      doc.y = 210;
-      doc.x = 50;
+      doc.fillColor(PRIMARY).font("Helvetica-Bold").fontSize(8).text("BILLING ADDRESS", 44, addrTop + 8);
+      doc.fillColor(DARK).font("Helvetica-Bold").fontSize(9.5).text(invoice.customerName, 44, addrTop + 20, { width: boxW - 16 });
+      doc.fillColor(MUTED).font("Helvetica").fontSize(8)
+        .text(invoice.billingAddress || invoice.shippingAddress || "—", 44, doc.y + 2, { width: boxW - 16, height: 30 })
+        .text(`${invoice.email}${invoice.phoneNumber ? `  |  ${invoice.phoneNumber}` : ""}`, 44, addrTop + 59, { width: boxW - 16 });
 
-      doc.fillColor(TEXT_MUTED).font("Helvetica-Bold").fontSize(10).text("BILLED TO:");
-      doc.moveDown(0.5);
-      doc.fillColor(TEXT_MAIN).font("Helvetica-Bold").fontSize(14).text(customerName);
-      doc.fillColor(TEXT_MUTED).font("Helvetica").fontSize(11).text(email);
+      doc.fillColor(PRIMARY).font("Helvetica-Bold").fontSize(8).text("SHIPPING ADDRESS", 312, addrTop + 8);
+      doc.fillColor(DARK).font("Helvetica-Bold").fontSize(9.5).text(invoice.customerName, 312, addrTop + 20, { width: boxW - 16 });
+      doc.fillColor(MUTED).font("Helvetica").fontSize(8)
+        .text(invoice.shippingAddress || invoice.billingAddress || "—", 312, doc.y + 2, { width: boxW - 16, height: 30 })
+        .text(`${invoice.email}${invoice.phoneNumber ? `  |  ${invoice.phoneNumber}` : ""}`, 312, addrTop + 59, { width: boxW - 16 });
 
-      doc.fillColor(TEXT_MUTED).font("Helvetica-Bold").fontSize(10).text("INVOICE NUMBER:", 300, 210, { align: "right", width: 245 });
-      doc.fillColor(TEXT_MAIN).font("Helvetica").fontSize(11).text(orderId, { align: "right", width: 245 });
-      doc.moveDown(0.5);
-      doc.fillColor(TEXT_MUTED).font("Helvetica-Bold").fontSize(10).text("DATE OF ISSUE:", 300, doc.y, { align: "right", width: 245 });
-      doc.fillColor(TEXT_MAIN).font("Helvetica").fontSize(11).text(date, { align: "right", width: 245 });
+      // Product Table Header (A4 usable width: 523pt from x=36 to x=559)
+      const cols = [
+        { label: "PRODUCT", x: 38, w: 96, align: "left" as const },
+        { label: "DESCRIPTION", x: 136, w: 102, align: "left" as const },
+        { label: "QTY", x: 240, w: 24, align: "center" as const },
+        { label: "GROSS", x: 266, w: 46, align: "right" as const },
+        { label: "DISC.", x: 314, w: 44, align: "right" as const },
+        { label: "TAXABLE", x: 360, w: 48, align: "right" as const },
+        { label: "IGST", x: 410, w: 46, align: "right" as const },
+        { label: "CGST", x: 458, w: 46, align: "right" as const },
+        { label: "TOTAL", x: 506, w: 51, align: "right" as const },
+      ];
 
-      doc.moveDown(4);
+      let y = 230;
+      const drawTableHeader = (topY: number) => {
+        doc.rect(36, topY, 523, 22).fill(PRIMARY);
+        doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(7.2);
+        for (const c of cols) {
+          doc.text(c.label, c.x, topY + 7, { width: c.w, align: c.align });
+        }
+        return topY + 26;
+      };
 
-      // ── Table header ────────────────────────────────────────────────────────
-      const tableTop = doc.y + 20;
-      doc.rect(50, tableTop, 495, 30).fill(PRIMARY_COLOR);
+      y = drawTableHeader(y);
 
-      doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(10);
-      doc.text("ITEM DESCRIPTION", 65, tableTop + 10);
-      doc.text("QTY", 270, tableTop + 10, { width: 50, align: "center" });
-      doc.text("UNIT PRICE", 325, tableTop + 10, { width: 105, align: "right" });
-      doc.text("TOTAL", 435, tableTop + 10, { width: 100, align: "right" });
+      for (let idx = 0; idx < invoice.items.length; idx++) {
+        const item = invoice.items[idx];
+        const descText = item.hsn ? `${item.description}\nHSN: ${item.hsn}` : item.description;
 
-      // ── Table rows ──────────────────────────────────────────────────────────
-      let rowY = tableTop + 45;
-      const MIN_ROW_HEIGHT = 22;
-      const ROW_GAP = 10;
+        doc.font("Helvetica-Bold").fontSize(8);
+        const h1 = doc.heightOfString(item.productName, { width: cols[0].w });
+        doc.font("Helvetica").fontSize(7.5);
+        const h2 = doc.heightOfString(descText, { width: cols[1].w });
+        const rowH = Math.max(22, h1 + 4, h2 + 4);
 
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-
-        // Light stripe on even rows
-        if (i % 2 === 0) {
-          // measured height not yet known — stripe drawn after we know endY
+        if (y + rowH > doc.page.height - 170) {
+          doc.addPage();
+          y = drawTableHeader(36);
         }
 
-        const startY = rowY;
+        if (idx % 2 === 1) {
+          doc.rect(36, y - 2, 523, rowH + 4).fill(BG_LIGHT);
+        }
 
-        doc.fillColor(TEXT_MAIN).font("Helvetica").fontSize(11);
-        doc.text(item.name, 65, startY, { width: 195, lineGap: 2 });
-        const afterDesc = doc.y;
+        doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8)
+          .text(item.productName, cols[0].x, y, { width: cols[0].w });
+        doc.fillColor(MUTED).font("Helvetica").fontSize(7.3)
+          .text(descText, cols[1].x, y, { width: cols[1].w });
 
-        doc.text(String(item.quantity), 270, startY, { width: 50, align: "center" });
+        doc.fillColor(DARK).font("Helvetica").fontSize(8)
+          .text(String(item.quantity), cols[2].x, y, { width: cols[2].w, align: "center" })
+          .text(fmt(item.grossAmount), cols[3].x, y, { width: cols[3].w, align: "right" })
+          .text(fmt(item.discountAmount), cols[4].x, y, { width: cols[4].w, align: "right" })
+          .text(fmt(item.taxableValue), cols[5].x, y, { width: cols[5].w, align: "right" })
+          .text(fmt(item.igst), cols[6].x, y, { width: cols[6].w, align: "right" })
+          .text(fmt(item.cgst), cols[7].x, y, { width: cols[7].w, align: "right" });
 
-        if (item.unitPrice > 0) {
-          doc.fillColor(TEXT_MAIN).text(fmt(item.unitPrice), 325, startY, { width: 105, align: "right" });
+        doc.font("Helvetica-Bold").fontSize(8)
+          .text(fmt(item.total), cols[8].x, y, { width: cols[8].w, align: "right" });
+
+        y += rowH + 4;
+        doc.moveTo(36, y).lineTo(559, y).lineWidth(0.5).strokeColor(BORDER).stroke();
+        y += 5;
+      }
+
+      // Summary Box
+      if (y > doc.page.height - 165) {
+        doc.addPage();
+        y = 40;
+      }
+
+      const sumRows: Array<{ label: string; value: string; bold?: boolean; highlight?: boolean }> = [
+        { label: "Gross Amount", value: fmt(invoice.summary.grossAmount) },
+        { label: "Total Discount Amount", value: `- ${fmt(invoice.summary.totalDiscountAmount)}` },
+        { label: "Total Taxable Value", value: fmt(invoice.summary.totalTaxableValue) },
+        { label: "Total IGST", value: fmt(invoice.summary.totalIgst) },
+        { label: "Total CGST", value: fmt(invoice.summary.totalCgst) },
+      ];
+      if (invoice.summary.totalSgst > 0) {
+        sumRows.push({ label: "Total SGST", value: fmt(invoice.summary.totalSgst) });
+      }
+      if (invoice.summary.totalCess > 0) {
+        sumRows.push({ label: "Total CESS", value: fmt(invoice.summary.totalCess) });
+      }
+      sumRows.push({
+        label: "Handling Charges",
+        value: invoice.summary.handlingCharges > 0 ? fmt(invoice.summary.handlingCharges) : "Free Shipping (Rs. 0.00)",
+      });
+      if (invoice.summary.walletDiscount > 0) {
+        sumRows.push({ label: "Wallet Applied", value: `- ${fmt(invoice.summary.walletDiscount)}` });
+      }
+      sumRows.push({ label: "Grand Total", value: fmt(invoice.summary.grandTotal), bold: true, highlight: true });
+
+      const sumX = 320;
+      const sumW = 239;
+      let sy = y + 8;
+
+      for (const row of sumRows) {
+        if (row.highlight) {
+          doc.rect(sumX, sy - 4, sumW, 24).fill(PRIMARY);
+          doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(10.5)
+            .text(row.label, sumX + 10, sy + 2, { width: 120, align: "left" })
+            .text(row.value, sumX + 125, sy + 2, { width: 104, align: "right" });
+          sy += 26;
         } else {
-          doc.fillColor(TEXT_MUTED).text("—", 325, startY, { width: 105, align: "right" });
+          doc.fillColor(MUTED).font(row.bold ? "Helvetica-Bold" : "Helvetica").fontSize(8.5)
+            .text(row.label, sumX + 8, sy, { width: 120, align: "left" });
+          doc.fillColor(DARK).font(row.bold ? "Helvetica-Bold" : "Helvetica").fontSize(8.5)
+            .text(row.value, sumX + 125, sy, { width: 106, align: "right" });
+          sy += 15;
         }
-
-        const lineTotal = item.quantity * item.unitPrice;
-        if (lineTotal > 0) {
-          doc.fillColor(TEXT_MAIN).font("Helvetica-Bold").text(fmt(lineTotal), 435, startY, { width: 100, align: "right" });
-        } else {
-          doc.fillColor(TEXT_MUTED).font("Helvetica").text("—", 435, startY, { width: 100, align: "right" });
-        }
-
-        const rowBottom = Math.max(afterDesc, startY + MIN_ROW_HEIGHT);
-
-        // Even-row stripe (drawn behind text — placed before text ideally, but
-        // pdfkit layers paint-order so we skip for simplicity and use lines only)
-        doc.moveTo(50, rowBottom + ROW_GAP / 2)
-          .lineTo(545, rowBottom + ROW_GAP / 2)
-          .lineWidth(0.5)
-          .strokeColor("#E0E0E0")
-          .stroke();
-
-        rowY = rowBottom + ROW_GAP;
       }
 
-      // ── Totals section ──────────────────────────────────────────────────────
-      const formattedTotal = fmt(amount);
-
-      // Subtotal from resolved items (may differ from amount if prices unknown)
-      const resolvedSubtotal = items.reduce((s, it) => s + it.quantity * it.unitPrice, 0);
-      const allPricesKnown = items.every((it) => it.unitPrice > 0);
-
-      doc.y = rowY + 10;
-
-      if (allPricesKnown && Math.abs(resolvedSubtotal - amount) > 0.01) {
-        // Show subtotal line only when it differs from the charged amount
-        doc.fillColor(TEXT_MUTED).font("Helvetica").fontSize(11)
-          .text("Subtotal:", 300, doc.y, { width: 130, align: "right" });
-        doc.fillColor(TEXT_MUTED).font("Helvetica").fontSize(11)
-          .text(fmt(resolvedSubtotal), 435, doc.y - 13, { width: 100, align: "right" });
-        doc.moveDown(0.8);
-      }
-
-      doc.fillColor(TEXT_MAIN).font("Helvetica-Bold").fontSize(16)
-        .text("Total Paid:", 300, doc.y, { width: 130, align: "right" });
-      doc.fillColor(PRIMARY_COLOR).font("Helvetica-Bold").fontSize(16)
-        .text(formattedTotal, 435, doc.y - 19, { width: 100, align: "right" });
-
-      // ── Footer ──────────────────────────────────────────────────────────────
-      const footerY = doc.page.height - 80;
-      doc.moveTo(50, footerY - 20).lineTo(545, footerY - 20).lineWidth(1).strokeColor("#E0E0E0").stroke();
-      doc.fillColor(TEXT_MUTED).font("Helvetica").fontSize(10).text("Thank you for choosing CLASPO.", 50, footerY, { align: "center", width: 495 });
-      doc.fillColor(SECONDARY_COLOR).text("If you have any questions about this invoice, please contact us.", 50, footerY + 15, { align: "center", width: 495 });
+      // Footer
+      const footerY = doc.page.height - 54;
+      doc.moveTo(36, footerY - 10).lineTo(559, footerY - 10).lineWidth(0.8).strokeColor(BORDER).stroke();
+      doc.fillColor(MUTED).font("Helvetica").fontSize(8)
+        .text("This is a computer-generated GST Tax Invoice from CLASPO UTILITIES PRIVATE LIMITED.", 36, footerY, {
+          align: "center",
+          width: 523,
+        })
+        .text("For support, contact info@claspo.store or +91 76228 79463.", 36, footerY + 12, {
+          align: "center",
+          width: 523,
+        });
 
       doc.end();
     } catch (error) {
       reject(error);
     }
+  });
+}
+
+// Backward-compatible wrapper for legacy callers
+export async function generateInvoicePdf(input: LegacyInvoiceInput): Promise<Buffer> {
+  const { SELLER_DETAILS } = await import("./gst-invoice");
+  const items = input.items.map((it) => {
+    const lineGross = Math.round(it.quantity * it.unitPrice * 100) / 100;
+    return {
+      productId: "",
+      productName: it.name,
+      description: "—",
+      hsn: "",
+      quantity: it.quantity,
+      grossAmount: lineGross,
+      discountAmount: 0,
+      taxableValue: lineGross,
+      igstRate: 0,
+      igst: 0,
+      cgst: 0,
+      sgst: 0,
+      cessRate: 0,
+      cess: 0,
+      total: lineGross,
+    };
+  });
+  const subtotal = Math.round(items.reduce((s, i) => s + i.total, 0) * 100) / 100;
+  return generateGstInvoicePdf({
+    orderId: input.orderId,
+    orderNumber: "",
+    orderDate: input.date || new Date().toISOString(),
+    invoiceNumber: input.orderId,
+    invoiceDate: input.date || new Date().toISOString(),
+    soldBy: SELLER_DETAILS,
+    customerName: input.customerName,
+    email: input.email,
+    phoneNumber: "",
+    billingAddress: "",
+    shippingAddress: "",
+    isIntraState: false,
+    items,
+    summary: {
+      grossAmount: subtotal,
+      totalDiscountAmount: 0,
+      totalTaxableValue: subtotal,
+      totalIgst: 0,
+      totalCgst: 0,
+      totalSgst: 0,
+      totalCess: 0,
+      handlingCharges: 0,
+      walletDiscount: 0,
+      grandTotal: input.amount || subtotal,
+    },
   });
 }

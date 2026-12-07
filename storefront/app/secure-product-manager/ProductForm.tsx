@@ -78,6 +78,30 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   const [heightError, setHeightError] = useState("")
   const [weightError, setWeightError] = useState("")
 
+  // GST & Tax Details State
+  const [hsn, setHsn] = useState(initialData?.hsn || "")
+  const [igstRate, setIgstRate] = useState(
+    initialData?.igstRate != null ? initialData.igstRate.toString() : ""
+  )
+  const [cess, setCess] = useState(
+    initialData?.cess != null ? initialData.cess.toString() : ""
+  )
+  const [grossAmount, setGrossAmount] = useState(
+    initialData?.grossAmount != null ? initialData.grossAmount.toString() : ""
+  )
+  const [discountAmount, setDiscountAmount] = useState(
+    initialData?.discountAmount != null ? initialData.discountAmount.toString() : ""
+  )
+  const [taxableValue, setTaxableValue] = useState(
+    initialData?.taxableValue != null ? initialData.taxableValue.toString() : ""
+  )
+  const [igstAmount, setIgstAmount] = useState(
+    initialData?.igstAmount != null ? initialData.igstAmount.toString() : ""
+  )
+  const [cgstAmount, setCgstAmount] = useState(
+    initialData?.cgstAmount != null ? initialData.cgstAmount.toString() : ""
+  )
+
   // Media State
   const [images, setImages] = useState<ProductMediaItem[]>(() => {
     if (initialData?.additionalImages && initialData.additionalImages.length > 0) {
@@ -133,13 +157,60 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   const [colorFormError, setColorFormError] = useState("")
 
   // Pack / Quantity Options State
-  const [packOptions, setPackOptions] = useState<ProductPackOption[]>(() =>
-    Array.isArray(initialData?.packOptions) ? initialData.packOptions : []
-  )
+  const [packOptions, setPackOptions] = useState<ProductPackOption[]>(() => {
+    if (Array.isArray(initialData?.packOptions) && initialData.packOptions.length > 0) {
+      return initialData.packOptions
+    }
+    if (isEdit && initialData) {
+      const regular = initialData.price ?? 0
+      const selling =
+        initialData.discountPrice != null && initialData.discountPrice > 0 && initialData.discountPrice < regular
+          ? initialData.discountPrice
+          : null
+      const discAmt =
+        initialData.discountAmount != null
+          ? initialData.discountAmount
+          : selling != null
+            ? Math.max(0, Math.round((regular - selling) * 100) / 100)
+            : 0
+      const discPct = regular > 0 && discAmt > 0 ? Math.round((discAmt / regular) * 10000) / 100 : 0
+      const packStatus: "Active" | "Inactive" = initialData.status === "Inactive" ? "Inactive" : "Active"
+      return [
+        {
+          id: `pack_1_${initialData.id || Date.now()}`,
+          quantity: 1,
+          label: "Pack of 1",
+          status: packStatus,
+          available: packStatus === "Active",
+          price: regular,
+          discountPrice: selling,
+          grossAmount: initialData.grossAmount ?? regular,
+          discountAmount: discAmt,
+          discountPercent: discPct,
+          taxableValue: initialData.taxableValue ?? Math.max(0, Math.round((regular - discAmt) * 100) / 100),
+          igstRate: initialData.igstRate ?? 0,
+          igstAmount: initialData.igstAmount ?? 0,
+          cgstAmount: initialData.cgstAmount ?? 0,
+          cess: initialData.cess ?? 0,
+          activeStock: initialData.activeStock ?? initialData.stock ?? 0,
+          stock: initialData.stock ?? initialData.activeStock ?? 0,
+        },
+      ]
+    }
+    return []
+  })
   const [packQty, setPackQty] = useState("")
   const [packLabel, setPackLabel] = useState("")
+  const [packStatus, setPackStatus] = useState<"Active" | "Inactive">("Active")
   const [packPrice, setPackPrice] = useState("")
   const [packDiscountPrice, setPackDiscountPrice] = useState("")
+  const [packDiscountAmount, setPackDiscountAmount] = useState("")
+  const [packDiscountPercent, setPackDiscountPercent] = useState("")
+  const [packTaxableValue, setPackTaxableValue] = useState("")
+  const [packIgstRate, setPackIgstRate] = useState("")
+  const [packIgstAmount, setPackIgstAmount] = useState("")
+  const [packCgstAmount, setPackCgstAmount] = useState("")
+  const [packCess, setPackCess] = useState("")
   const [packStock, setPackStock] = useState("")
   const [packAvailable, setPackAvailable] = useState(true)
   const [packLength, setPackLength] = useState("")
@@ -561,8 +632,16 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   const resetPackForm = () => {
     setPackQty("")
     setPackLabel("")
+    setPackStatus("Active")
     setPackPrice("")
     setPackDiscountPrice("")
+    setPackDiscountAmount("")
+    setPackDiscountPercent("")
+    setPackTaxableValue("")
+    setPackIgstRate("")
+    setPackIgstAmount("")
+    setPackCgstAmount("")
+    setPackCess("")
     setPackStock("")
     setPackAvailable(true)
     setPackLength("")
@@ -574,40 +653,88 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     setPackFormError("")
   }
 
+  const syncPackPricingFromMrpAndSelling = (nextMrpStr: string, nextSellStr: string) => {
+    const mrp = parseFloat(nextMrpStr)
+    const sell = parseFloat(nextSellStr)
+    if (Number.isFinite(mrp) && mrp >= 0 && nextSellStr.trim() !== "" && Number.isFinite(sell) && sell >= 0 && sell <= mrp) {
+      const discAmt = Math.round((mrp - sell) * 100) / 100
+      const discPct = mrp > 0 ? Math.round((discAmt / mrp) * 10000) / 100 : 0
+      setPackDiscountAmount(String(discAmt))
+      setPackDiscountPercent(String(discPct))
+      if (!packTaxableValue.trim()) {
+        setPackTaxableValue(String(sell))
+      }
+    } else if (Number.isFinite(mrp) && mrp >= 0 && nextSellStr.trim() === "") {
+      setPackDiscountAmount("0")
+      setPackDiscountPercent("0")
+      if (!packTaxableValue.trim()) {
+        setPackTaxableValue(String(mrp))
+      }
+    }
+  }
+
   const handleAddOrUpdatePack = () => {
     setPackFormError("")
     const qtyNum = Number(packQty)
     if (!packQty.trim() || !Number.isInteger(qtyNum) || qtyNum < 1) {
-      setPackFormError("Enter a valid whole number quantity (e.g. 3, 5, 6, 7, 10).")
+      setPackFormError("Enter a valid whole number quantity (e.g. 1, 3, 5, 10).")
       return
     }
     const priceNum = Number(packPrice)
     if (packPrice.trim() === "" || !Number.isFinite(priceNum) || priceNum < 0) {
-      setPackFormError("Enter a valid regular price (₹) for this pack.")
+      setPackFormError("Enter a valid MRP / Gross Amount (₹) for this pack.")
       return
     }
     let discNum: number | null = null
     if (packDiscountPrice.trim() !== "") {
       const parsed = Number(packDiscountPrice)
       if (!Number.isFinite(parsed) || parsed < 0) {
-        setPackFormError("Discounted price cannot be negative.")
+        setPackFormError("Selling price cannot be negative.")
         return
       }
       if (parsed > priceNum) {
-        setPackFormError("Discounted price cannot be higher than regular price.")
+        setPackFormError("Selling price cannot be higher than MRP / Gross Amount.")
         return
       }
       discNum = parsed > 0 ? parsed : null
     }
 
+    const parseOptNum = (val: string, label: string): number | null | "ERR" => {
+      if (!val.trim()) return null
+      const n = Math.round(Number(val) * 100) / 100
+      if (!Number.isFinite(n) || n < 0) {
+        setPackFormError(`${label} must be a non-negative number.`)
+        return "ERR"
+      }
+      return n
+    }
+
+    const pDiscAmt = parseOptNum(packDiscountAmount, "Discount Amount")
+    if (pDiscAmt === "ERR") return
+    const pDiscPct = parseOptNum(packDiscountPercent, "Discount Percentage")
+    if (pDiscPct === "ERR") return
+    const pTaxable = parseOptNum(packTaxableValue, "Taxable Value")
+    if (pTaxable === "ERR") return
+    const pIgstRate = parseOptNum(packIgstRate, "IGST (%)")
+    if (pIgstRate === "ERR") return
+    const pIgstAmt = parseOptNum(packIgstAmount, "IGST (₹)")
+    if (pIgstAmt === "ERR") return
+    const pCgstAmt = parseOptNum(packCgstAmount, "CGST (₹)")
+    if (pCgstAmt === "ERR") return
+    const pCess = parseOptNum(packCess, "CESS (%)")
+    if (pCess === "ERR") return
+
     let parsedPackStock: number | null = null
     if (packStock.trim() !== "") {
       const n = Number(packStock)
       if (!Number.isInteger(n) || n < 0) {
-        setPackFormError("Pack stock must be a whole number (0 or more).")
+        setPackFormError("Active stock must be a whole number (0 or more).")
         return
       }
       parsedPackStock = n
+    } else {
+      setPackFormError("Enter Active Stock for this pack.")
+      return
     }
 
     const parseOptionalPositive = (val: string, fieldLabel: string): number | null | "ERR" => {
@@ -639,6 +766,13 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     }
 
     const resolvedLabel = packLabel.trim() || `Pack of ${qtyNum}`
+    const resolvedDiscAmt =
+      pDiscAmt ?? (discNum != null ? Math.max(0, Math.round((priceNum - discNum) * 100) / 100) : 0)
+    const resolvedDiscPct =
+      pDiscPct ?? (priceNum > 0 && resolvedDiscAmt > 0 ? Math.round((resolvedDiscAmt / priceNum) * 10000) / 100 : 0)
+    const resolvedTaxable =
+      pTaxable ?? Math.max(0, Math.round((priceNum - resolvedDiscAmt) * 100) / 100)
+    const isPackActive = packStatus === "Active"
 
     if (editingPackId) {
       setPackOptions((prev) =>
@@ -655,9 +789,18 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
               ...p,
               quantity: qtyNum,
               label: resolvedLabel,
+              status: packStatus,
+              available: isPackActive,
               price: priceNum,
               discountPrice: discNum,
-              available: packAvailable,
+              grossAmount: priceNum,
+              discountAmount: resolvedDiscAmt,
+              discountPercent: resolvedDiscPct,
+              taxableValue: resolvedTaxable,
+              igstRate: pIgstRate ?? (igstRate.trim() ? Number(igstRate) : 0),
+              igstAmount: pIgstAmt ?? 0,
+              cgstAmount: pCgstAmt ?? 0,
+              cess: pCess ?? (cess.trim() ? Number(cess) : 0),
               activeStock: parsedPackStock,
               stock: parsedPackStock != null ? Math.max(0, parsedPackStock - packReserved) : null,
               length: pLen,
@@ -674,9 +817,18 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
         id: `pack_${qtyNum}_${Date.now()}`,
         quantity: qtyNum,
         label: resolvedLabel,
+        status: packStatus,
+        available: isPackActive,
         price: priceNum,
         discountPrice: discNum,
-        available: packAvailable,
+        grossAmount: priceNum,
+        discountAmount: resolvedDiscAmt,
+        discountPercent: resolvedDiscPct,
+        taxableValue: resolvedTaxable,
+        igstRate: pIgstRate ?? (igstRate.trim() ? Number(igstRate) : 0),
+        igstAmount: pIgstAmt ?? 0,
+        cgstAmount: pCgstAmt ?? 0,
+        cess: pCess ?? (cess.trim() ? Number(cess) : 0),
         activeStock: parsedPackStock,
         stock: parsedPackStock,
         length: pLen,
@@ -694,11 +846,21 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     setEditingPackId(pack.id)
     setPackQty(String(pack.quantity))
     setPackLabel(pack.label)
-    setPackPrice(String(pack.price))
+    const st: "Active" | "Inactive" =
+      pack.status === "Inactive" || pack.available === false ? "Inactive" : "Active"
+    setPackStatus(st)
+    setPackAvailable(st === "Active")
+    setPackPrice(String(pack.grossAmount ?? pack.price))
     setPackDiscountPrice(pack.discountPrice != null ? String(pack.discountPrice) : "")
+    setPackDiscountAmount(pack.discountAmount != null ? String(pack.discountAmount) : "")
+    setPackDiscountPercent(pack.discountPercent != null ? String(pack.discountPercent) : "")
+    setPackTaxableValue(pack.taxableValue != null ? String(pack.taxableValue) : "")
+    setPackIgstRate(pack.igstRate != null ? String(pack.igstRate) : "")
+    setPackIgstAmount(pack.igstAmount != null ? String(pack.igstAmount) : "")
+    setPackCgstAmount(pack.cgstAmount != null ? String(pack.cgstAmount) : "")
+    setPackCess(pack.cess != null ? String(pack.cess) : "")
     const initialPackActive = pack.activeStock ?? pack.stock
     setPackStock(initialPackActive != null ? String(initialPackActive) : "")
-    setPackAvailable(pack.available !== false)
     setPackLength(pack.length != null ? String(pack.length) : "")
     setPackWidth(pack.width != null ? String(pack.width) : "")
     setPackHeight(pack.height != null ? String(pack.height) : "")
@@ -714,13 +876,18 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
 
   const togglePackAvailability = (id: string) => {
     setPackOptions((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, available: !p.available } : p))
+      prev.map((p) => {
+        if (p.id !== id) return p
+        const nextAvail = p.status === "Inactive" || p.available === false
+        return { ...p, available: nextAvail, status: nextAvail ? "Active" : "Inactive" }
+      })
     )
   }
 
   // Form Submit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submitting) return
     setErrorMessage("")
     setSuccessMessage("")
 
@@ -730,38 +897,61 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
       return
     }
 
-    const INVALID_PRICING_MSG = "Discounted price cannot be greater than the regular price."
-
-    const regularPriceInr = Math.round(parseFloat(price || "0") * 100) / 100
-    if (isNaN(regularPriceInr) || regularPriceInr < 0) {
-      setPricingError("Please enter a valid regular price in INR.")
-      setErrorMessage("Please enter a valid regular price in INR.")
+    if (!hsn.trim()) {
+      setErrorMessage("HSN code is required.")
       return
     }
 
-    let discountInr: number | undefined = undefined
-    if (discountPrice && discountPrice.trim() !== "") {
-      discountInr = Math.round(parseFloat(discountPrice) * 100) / 100
-      if (isNaN(discountInr) || discountInr < 0) {
-        setPricingError("Please enter a valid discount price in INR.")
-        setErrorMessage("Please enter a valid discount price in INR.")
-        return
+    const parseRequiredNonNegative = (raw: string, label: string): number | null => {
+      if (!raw.trim()) {
+        setErrorMessage(`${label} is required.`)
+        return null
       }
-      if (discountInr > regularPriceInr) {
-        setPricingError(INVALID_PRICING_MSG)
-        setErrorMessage(INVALID_PRICING_MSG)
-        const el = document.getElementById("pm-pricing-card")
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" })
-        return
+      const n = Math.round(parseFloat(raw) * 100) / 100
+      if (isNaN(n) || n < 0) {
+        setErrorMessage(`Please enter a valid non-negative ${label}.`)
+        return null
       }
+      return n
     }
+
+    const parsedIgstRate = parseRequiredNonNegative(igstRate, "IGST (%)")
+    if (parsedIgstRate === null) return
+    const parsedCess = parseRequiredNonNegative(cess, "CESS (%)")
+    if (parsedCess === null) return
+
+    if (packOptions.length === 0) {
+      setErrorMessage("Please add at least one Pack Option with status, pricing, and inventory.")
+      return
+    }
+    if (editingPackId) {
+      setErrorMessage("Please click 'Update Pack Option' or 'Cancel' to finish editing the current pack.")
+      return
+    }
+
+    const primaryPack =
+      packOptions.find((p) => p.status !== "Inactive" && p.available !== false) || packOptions[0]
+    const regularPriceInr = Math.round((primaryPack.grossAmount ?? primaryPack.price) * 100) / 100
+    const discountInr =
+      primaryPack.discountPrice != null && primaryPack.discountPrice > 0
+        ? Math.round(primaryPack.discountPrice * 100) / 100
+        : undefined
+    const totalActiveStock = packOptions.reduce((sum, p) => sum + Math.max(0, p.activeStock ?? p.stock ?? 0), 0)
+    const totalPassiveStock = packOptions.reduce((sum, p) => sum + Math.max(0, p.stock ?? p.activeStock ?? 0), 0)
+    const derivedStatus: "Active" | "Inactive" = packOptions.some(
+      (p) => p.status !== "Inactive" && p.available !== false
+    )
+      ? "Active"
+      : "Inactive"
+    const derivedGross = primaryPack.grossAmount ?? regularPriceInr
+    const derivedDiscAmt =
+      primaryPack.discountAmount ??
+      (discountInr != null ? Math.max(0, Math.round((derivedGross - discountInr) * 100) / 100) : 0)
+    const derivedTaxable =
+      primaryPack.taxableValue ?? Math.max(0, Math.round((derivedGross - derivedDiscAmt) * 100) / 100)
+    const derivedIgstAmt = primaryPack.igstAmount ?? 0
+    const derivedCgstAmt = primaryPack.cgstAmount ?? 0
     setPricingError("")
-
-    const activeStockNumber = parseInt(activeStock || "0", 10)
-    if (isNaN(activeStockNumber) || activeStockNumber < 0) {
-      setErrorMessage("Please enter a valid Active Stock quantity.")
-      return
-    }
 
     // Derive product-level dimensions/weight from existing values or the first pack option that specifies them
     const firstPackWithDims = packOptions.find(
@@ -806,9 +996,9 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
         description: description.trim(),
         price: regularPriceInr,
         discountPrice: discountInr ?? null,
-        activeStock: activeStockNumber,
-        stock: calculatedPassiveStock,
-        status,
+        activeStock: totalActiveStock,
+        stock: totalPassiveStock,
+        status: derivedStatus,
         primaryImage: primaryItem ? primaryItem.url : "",
         additionalImages: images,
         primaryVideo: videos.length > 0 ? videos[0].url : "",
@@ -822,6 +1012,14 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
         height: parsedHeight,
         actualWeight: parsedWeight,
         weightUnit: resolvedWeightUnit,
+        hsn: hsn.trim(),
+        igstRate: parsedIgstRate,
+        cess: parsedCess,
+        grossAmount: derivedGross,
+        discountAmount: derivedDiscAmt,
+        taxableValue: derivedTaxable,
+        igstAmount: derivedIgstAmt,
+        cgstAmount: derivedCgstAmt,
       }
 
       const endpoint = isEdit
@@ -883,14 +1081,6 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
           <Link href="/secure-product-manager/products" className="pm-btn pm-btn-secondary">
             Cancel
           </Link>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={submitting}
-            className="pm-btn pm-btn-primary"
-          >
-            {submitting ? "Saving Product…" : isEdit ? "Update Product" : "Save & Publish"}
-          </button>
         </div>
       </div>
 
@@ -931,8 +1121,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
 
       {/* ── Main Form Layout ── */}
       <form onSubmit={handleSubmit}>
-        <div className="pm-form-grid">
-          {/* Left Column: General & Descriptions & Media */}
+        <div>
           <div>
             {/* General Info Card */}
             <div className="pm-card" style={{ padding: "28px", marginBottom: 28 }}>
@@ -1005,7 +1194,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                 />
               </div>
 
-              <div className="pm-field-group" style={{ marginBottom: 0 }}>
+              <div className="pm-field-group">
                 <label className="pm-label">Detailed Full Description</label>
                 <textarea
                   className="pm-textarea"
@@ -1014,6 +1203,65 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
+              </div>
+
+              <div
+                style={{
+                  borderTop: "1px solid #E5E7EB",
+                  paddingTop: 18,
+                  marginTop: 6,
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#17191C", marginBottom: 12 }}>
+                  Tax Description
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
+                  <div className="pm-field-group" style={{ marginBottom: 0 }}>
+                    <label className="pm-label">
+                      HSN <span style={{ color: "#EF4444" }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="pm-input"
+                      placeholder="39269099"
+                      value={hsn}
+                      onChange={(e) => setHsn(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="pm-field-group" style={{ marginBottom: 0 }}>
+                    <label className="pm-label">
+                      IGST (%) <span style={{ color: "#EF4444" }}>*</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="pm-input"
+                      placeholder="18"
+                      value={igstRate}
+                      onChange={(e) => setIgstRate(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="pm-field-group" style={{ marginBottom: 0 }}>
+                    <label className="pm-label">
+                      CESS (%) <span style={{ color: "#EF4444" }}>*</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="pm-input"
+                      placeholder="0"
+                      value={cess}
+                      onChange={(e) => setCess(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1554,7 +1802,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                 </div>
               </div>
 
-              {/* Quick Preset Chips */}
+                {/* Quick Preset Chips */}
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: "#6B7280" }}>Quick Presets:</span>
                 {[1, 3, 5, 10].map((presetQty) => (
@@ -1564,18 +1812,8 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                     onClick={() => {
                       setPackQty(String(presetQty))
                       setPackLabel(`Pack of ${presetQty}`)
-                      if (!packPrice && price) {
-                        const base = Number(price)
-                        if (Number.isFinite(base) && base > 0) {
-                          setPackPrice(String(Math.round(base * presetQty)))
-                        }
-                      }
-                      if (!packDiscountPrice && discountPrice) {
-                        const baseDisc = Number(discountPrice)
-                        if (Number.isFinite(baseDisc) && baseDisc > 0) {
-                          setPackDiscountPrice(String(Math.round(baseDisc * presetQty)))
-                        }
-                      }
+                      if (!packIgstRate && igstRate) setPackIgstRate(igstRate)
+                      if (!packCess && cess) setPackCess(cess)
                     }}
                     className="pm-btn pm-btn-secondary"
                     style={{ padding: "5px 12px", fontSize: 12, borderRadius: 9999 }}
@@ -1595,7 +1833,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                   marginBottom: packOptions.length > 0 ? 18 : 0,
                 }}
               >
-                <div className="pm-2col" style={{ gap: 12, marginBottom: 12 }}>
+                <div className="pm-3col" style={{ gap: 12, marginBottom: 14 }}>
                   <div>
                     <label className="pm-label">Quantity (Units in Pack) *</label>
                     <input
@@ -1611,7 +1849,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                           setPackLabel(val ? `Pack of ${val}` : "")
                         }
                       }}
-                      placeholder="e.g. 3, 5, 6, 7, 10"
+                      placeholder="e.g. 1, 3, 5, 10"
                     />
                   </div>
                   <div>
@@ -1621,61 +1859,213 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                       className="pm-input"
                       value={packLabel}
                       onChange={(e) => setPackLabel(e.target.value)}
-                      placeholder={packQty ? `Pack of ${packQty}` : "e.g. Pack of 3"}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
-                  <div>
-                    <label className="pm-label">Pack Regular Price (₹) *</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      className="pm-input"
-                      value={packPrice}
-                      onChange={(e) => setPackPrice(e.target.value)}
-                      placeholder="e.g. 299"
+                      placeholder={packQty ? `Pack of ${packQty}` : "e.g. Small Pack"}
                     />
                   </div>
                   <div>
-                    <label className="pm-label">Pack Discounted Price (₹)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      className="pm-input"
-                      value={packDiscountPrice}
-                      onChange={(e) => setPackDiscountPrice(e.target.value)}
-                      placeholder="Optional sale price"
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
-                  <div>
-                    <label className="pm-label">Availability</label>
+                    <label className="pm-label">A. Product Status *</label>
                     <select
-                      className="pm-input"
-                      value={packAvailable ? "available" : "unavailable"}
-                      onChange={(e) => setPackAvailable(e.target.value === "available")}
+                      className="pm-select"
+                      value={packStatus}
+                      onChange={(e) => {
+                        const next = e.target.value === "Inactive" ? "Inactive" : "Active"
+                        setPackStatus(next)
+                        setPackAvailable(next === "Active")
+                      }}
                     >
-                      <option value="available">Available (In Stock)</option>
-                      <option value="unavailable">Unavailable (Out of Stock)</option>
+                      <option value="Active">Active (Visible)</option>
+                      <option value="Inactive">Inactive (Hidden)</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="pm-label">Number of Packs in Stock (Active Stock)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      className="pm-input"
-                      value={packStock}
-                      onChange={(e) => setPackStock(e.target.value)}
-                      placeholder="e.g. 15 (number of packs available)"
-                    />
+                </div>
+
+                {/* B. Pricing & Tax */}
+                <div
+                  style={{
+                    background: "#FFFFFF",
+                    border: "1px solid #E5E7EB",
+                    borderRadius: 10,
+                    padding: "14px",
+                    marginBottom: 12,
+                  }}
+                >
+                  <div style={{ fontSize: 12.5, fontWeight: 800, color: "#17191C", marginBottom: 10 }}>
+                    B. Pricing & GST Details (INR)
+                  </div>
+                  <div className="pm-3col" style={{ gap: 10, marginBottom: 10 }}>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>MRP / Gross Amount (₹) *</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="pm-input"
+                        value={packPrice}
+                        onChange={(e) => {
+                          setPackPrice(e.target.value)
+                          syncPackPricingFromMrpAndSelling(e.target.value, packDiscountPrice)
+                        }}
+                        placeholder="200"
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Selling Price (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="pm-input"
+                        value={packDiscountPrice}
+                        onChange={(e) => {
+                          setPackDiscountPrice(e.target.value)
+                          syncPackPricingFromMrpAndSelling(packPrice, e.target.value)
+                        }}
+                        placeholder="180"
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Discount Amount (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="pm-input"
+                        value={packDiscountAmount}
+                        onChange={(e) => setPackDiscountAmount(e.target.value)}
+                        placeholder="20"
+                      />
+                    </div>
+                  </div>
+                  <div className="pm-3col" style={{ gap: 10, marginBottom: 10 }}>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Discount (%)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        className="pm-input"
+                        value={packDiscountPercent}
+                        onChange={(e) => setPackDiscountPercent(e.target.value)}
+                        placeholder="10"
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Taxable Value (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="pm-input"
+                        value={packTaxableValue}
+                        onChange={(e) => setPackTaxableValue(e.target.value)}
+                        placeholder="0.00"
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>IGST (%)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="pm-input"
+                        value={packIgstRate}
+                        onChange={(e) => setPackIgstRate(e.target.value)}
+                        placeholder={igstRate || "18"}
+                      />
+                    </div>
+                  </div>
+                  <div className="pm-3col" style={{ gap: 10 }}>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>IGST (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="pm-input"
+                        value={packIgstAmount}
+                        onChange={(e) => setPackIgstAmount(e.target.value)}
+                        placeholder="0.00"
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>CGST (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="pm-input"
+                        value={packCgstAmount}
+                        onChange={(e) => setPackCgstAmount(e.target.value)}
+                        placeholder="0.00"
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>CESS (%)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="pm-input"
+                        value={packCess}
+                        onChange={(e) => setPackCess(e.target.value)}
+                        placeholder={cess || "0"}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* C. Inventory Management */}
+                <div
+                  style={{
+                    background: "#FFFFFF",
+                    border: "1px solid #E5E7EB",
+                    borderRadius: 10,
+                    padding: "14px",
+                    marginBottom: 12,
+                  }}
+                >
+                  <div style={{ fontSize: 12.5, fontWeight: 800, color: "#17191C", marginBottom: 10 }}>
+                    C. Inventory Management
+                  </div>
+                  <div className="pm-2col" style={{ gap: 12 }}>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Active Stock (Physical Inventory) *</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        className="pm-input"
+                        value={packStock}
+                        onChange={(e) => setPackStock(e.target.value)}
+                        placeholder="e.g. 50"
+                      />
+                    </div>
+                    <div>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Passive Stock (Available)</label>
+                      <div
+                        style={{
+                          padding: "9px 12px",
+                          borderRadius: 8,
+                          border: "1px solid #E5E7EB",
+                          background: "#F9FAFB",
+                          fontSize: 13.5,
+                          fontWeight: 700,
+                          color: "#059669",
+                        }}
+                      >
+                        {(() => {
+                          const act = parseInt(packStock || "0", 10)
+                          const validAct = isNaN(act) ? 0 : Math.max(0, act)
+                          if (!editingPackId) return `${validAct} units`
+                          const existingPack = packOptions.find((x) => x.id === editingPackId)
+                          const prevAct = existingPack?.activeStock ?? existingPack?.stock ?? validAct
+                          const prevPas = existingPack?.stock ?? prevAct
+                          const resv = Math.max(0, prevAct - prevPas)
+                          return `${Math.max(0, validAct - resv)} units (Reserved: ${resv})`
+                        })()}
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -1841,7 +2231,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                                 color: isAvail ? "#059669" : "#DC2626",
                               }}
                             >
-                              {isAvail ? "Available" : "Unavailable"}
+                              {p.status === "Inactive" || p.available === false ? "Inactive" : "Active"}
                             </span>
                             {(p.activeStock != null || p.stock != null) && (
                               <span
@@ -1854,7 +2244,21 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                                   color: "#374151",
                                 }}
                               >
-                                Stock: {p.stock ?? p.activeStock}
+                                Active: {p.activeStock ?? p.stock ?? 0} | Passive: {p.stock ?? p.activeStock ?? 0}
+                              </span>
+                            )}
+                            {p.taxableValue != null && (
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 600,
+                                  padding: "2px 8px",
+                                  borderRadius: 9999,
+                                  background: "#EFF6FF",
+                                  color: "#1D4ED8",
+                                }}
+                              >
+                                Taxable: ₹{p.taxableValue} | IGST: ₹{p.igstAmount ?? 0} | CGST: ₹{p.cgstAmount ?? 0}
                               </span>
                             )}
                             {(p.length != null || p.width != null || p.height != null || p.actualWeight != null) && (
@@ -2262,192 +2666,41 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                 </div>
               )}
             </div>
-          </div>
 
-          {/* Right Column: Pricing, Inventory & Status */}
-          <div>
-            {/* Status & Visibility Card */}
-            <div className="pm-card" style={{ padding: "24px", marginBottom: 24 }}>
-              <h2 style={{ fontSize: 15, fontWeight: 800, color: "#17191C", margin: "0 0 16px" }}>
-                Product Status
-              </h2>
-
-              <div className="pm-field-group">
-                <label className="pm-label">Visibility Status</label>
-                <select
-                  className="pm-select"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as "Active" | "Inactive")}
-                >
-                  <option value="Active">Active (Visible to Customers)</option>
-                  <option value="Inactive">Inactive (Hidden from Customers)</option>
-                </select>
-                <p style={{ fontSize: 12, color: "#6B7280", marginTop: 6 }}>
-                  {status === "Active"
-                    ? "✓ Product is publicly accessible in search and product listings."
-                    : "🔒 Product is hidden and cannot be added to customer carts."}
-                </p>
-              </div>
-            </div>
-
-            {/* Pricing Card */}
+            {/* ── Final Submit Card ── */}
             <div
-              id="pm-pricing-card"
               className="pm-card"
               style={{
-                padding: "24px",
-                marginBottom: 24,
-                borderColor: pricingError ? "#DC2626" : undefined,
+                padding: "24px 28px",
+                marginTop: 28,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 16,
               }}
             >
-              <h2 style={{ fontSize: 15, fontWeight: 800, color: "#17191C", margin: "0 0 16px" }}>
-                Pricing & Valuation (INR)
-              </h2>
-
-              <div className="pm-field-group">
-                <label className="pm-label">
-                  Regular Price / MRP (₹) <span style={{ color: "#EF4444" }}>*</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  className="pm-input"
-                  placeholder="499"
-                  value={price}
-                  onChange={(e) => {
-                    const nextVal = e.target.value
-                    setPrice(nextVal)
-                    if (pricingError) {
-                      const r = parseFloat(nextVal || "0")
-                      const d = parseFloat(discountPrice || "0")
-                      if (!discountPrice.trim() || (!isNaN(r) && !isNaN(d) && d <= r)) {
-                        setPricingError("")
-                        setErrorMessage("")
-                      }
-                    }
-                  }}
-                  required
-                />
-              </div>
-
-              <div className="pm-field-group" style={{ marginBottom: 0 }}>
-                <label className="pm-label">Discounted / Sale Price (₹)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  className="pm-input"
-                  placeholder="399"
-                  value={discountPrice}
-                  onChange={(e) => {
-                    const nextVal = e.target.value
-                    setDiscountPrice(nextVal)
-                    if (pricingError) {
-                      const r = parseFloat(price || "0")
-                      const d = parseFloat(nextVal || "0")
-                      if (!nextVal.trim() || (!isNaN(r) && !isNaN(d) && d <= r)) {
-                        setPricingError("")
-                        setErrorMessage("")
-                      }
-                    }
-                  }}
-                  style={
-                    pricingError
-                      ? { borderColor: "#DC2626", background: "#FEF2F2" }
-                      : undefined
-                  }
-                />
-                {pricingError ? (
-                  <div
-                    role="alert"
-                    style={{
-                      marginTop: 8,
-                      padding: "8px 12px",
-                      borderRadius: 6,
-                      background: "#FEF2F2",
-                      border: "1px solid #FCA5A5",
-                      color: "#DC2626",
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                    }}
-                  >
-                    {pricingError}
-                  </div>
-                ) : (
-                  <span style={{ fontSize: 11.5, color: "#6B7280", marginTop: 4, display: "block" }}>
-                    Optional sale price in INR. Must be less than or equal to regular price.
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Inventory Card */}
-            <div className="pm-card" style={{ padding: "24px", marginBottom: 24 }}>
-              <h2 style={{ fontSize: 15, fontWeight: 800, color: "#17191C", margin: "0 0 16px" }}>
-                Inventory Management
-              </h2>
-
-              <div className="pm-field-group" style={{ marginBottom: 16 }}>
-                <label className="pm-label">Active Stock (Physical Inventory)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  className="pm-input"
-                  placeholder="100"
-                  value={activeStock}
-                  onChange={(e) => setActiveStock(e.target.value)}
-                  required
-                />
-                <span style={{ fontSize: 11.5, color: "#6B7280", marginTop: 6, display: "block" }}>
-                  Total stock physically maintained by manager. Never overwritten by customer orders.
-                </span>
-              </div>
-
-              <div
-                style={{
-                  padding: "12px 14px",
-                  borderRadius: 10,
-                  background: calculatedPassiveStock <= 0 ? "#FEF2F2" : "#F0FDF4",
-                  border: `1px solid ${calculatedPassiveStock <= 0 ? "#FECACA" : "#BBF7D0"}`,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "#374151", textTransform: "uppercase" }}>
-                    Passive Stock (Available)
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 18,
-                      fontWeight: 800,
-                      color: calculatedPassiveStock <= 0 ? "#DC2626" : "#059669",
-                    }}
-                  >
-                    {calculatedPassiveStock} units
-                  </span>
+              <div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: "#17191C" }}>
+                  {isEdit ? "Ready to Update Product?" : "Ready to Add Product?"}
                 </div>
-                <div style={{ fontSize: 11.5, color: "#4B5563" }}>
-                  Auto-calculated: Active ({isNaN(parsedActiveStock) ? 0 : parsedActiveStock}) − Reserved ({reservedStockQty}) = {calculatedPassiveStock}
+                <div style={{ fontSize: 12.5, color: "#6B7280", marginTop: 2 }}>
+                  All product details, media, pack options, pricing, and inventory will be saved together.
                 </div>
-                {calculatedPassiveStock <= 0 && (
-                  <div style={{ fontSize: 11.5, color: "#DC2626", fontWeight: 700, marginTop: 4 }}>
-                    ⚠️ Passive stock is 0: Product will show as Out of Stock to customers.
-                  </div>
-                )}
               </div>
-            </div>
-
-            {/* Save Card */}
-            <div className="pm-card" style={{ padding: "24px" }}>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="pm-btn pm-btn-primary"
-                style={{ width: "100%", padding: "14px 20px", fontSize: 15 }}
-              >
-                {submitting ? "Saving Product…" : isEdit ? "Update Product" : "Save & Publish"}
-              </button>
+              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                <Link href="/secure-product-manager/products" className="pm-btn pm-btn-secondary">
+                  Cancel
+                </Link>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="pm-btn pm-btn-primary"
+                  style={{ padding: "12px 28px", fontSize: 15 }}
+                >
+                  {submitting ? "Saving Product…" : isEdit ? "Update Product" : "Add Product"}
+                </button>
+              </div>
             </div>
           </div>
         </div>

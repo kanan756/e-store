@@ -9,6 +9,7 @@ import { formatPrice } from "@/lib/format"
 import ClaspoLoader from "@/components/ClaspoLoader"
 import PaginationControls from "@/components/PaginationControls"
 import { buildPaginationMeta, type PaginationMeta } from "@/lib/pagination"
+import GstInvoiceModal from "@/components/GstInvoiceModal"
 
 // Types for Customer Order display
 interface EnrichedCustomerOrder extends Order {
@@ -453,10 +454,12 @@ function OrderCard({
   order,
   orderReturns,
   onOpenReturn,
+  onViewInvoice,
 }: {
   order: EnrichedCustomerOrder
   orderReturns: ReturnRequestRecord[]
   onOpenReturn: (order: EnrichedCustomerOrder, items: ParsedOrderProduct[]) => void
+  onViewInvoice: (orderId: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const currentStatus = order.orderStatus || order.status || "Pending"
@@ -681,9 +684,41 @@ function OrderCard({
             </div>
           )}
 
-          {/* Return Order Button (only when delivered & collected, within 7 days, and no active/completed return) */}
-          {canReturnOrder && (
-            <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid #F3F4F6", display: "flex", justifyContent: "flex-end" }}>
+          <div style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid #F3F4F6", display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => onViewInvoice(order.orderId)}
+              style={{
+                padding: "9px 16px",
+                borderRadius: 8,
+                border: "1px solid #D1D5DB",
+                background: "#FFFFFF",
+                color: "#17191C",
+                fontSize: 13.5,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              View Tax Invoice
+            </button>
+            <a
+              href={`/api/invoice?orderId=${encodeURIComponent(order.orderId)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                padding: "9px 16px",
+                borderRadius: 8,
+                border: "1.5px solid #F36B12",
+                background: "#FFF7ED",
+                color: "#D9570A",
+                fontSize: 13.5,
+                fontWeight: 700,
+                textDecoration: "none",
+              }}
+            >
+              Download Invoice PDF
+            </a>
+            {canReturnOrder && (
               <button
                 type="button"
                 onClick={() => onOpenReturn(order, products)}
@@ -700,8 +735,8 @@ function OrderCard({
               >
                 Return Order
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -729,6 +764,7 @@ export default function TrackOrderClient() {
   const [submittingReturn, setSubmittingReturn] = useState(false)
   const [returnError, setReturnError] = useState("")
   const [returnSuccess, setReturnSuccess] = useState("")
+  const [invoiceOrderId, setInvoiceOrderId] = useState<string | null>(null)
 
   const loadOrdersAndReturns = useCallback(async (targetPage = 1) => {
     if (!session?.user?.email) return
@@ -1046,6 +1082,7 @@ export default function TrackOrderClient() {
                     order={order}
                     orderReturns={returns.filter((r) => r.orderId === order.orderId)}
                     onOpenReturn={openReturnModal}
+                    onViewInvoice={(id) => setInvoiceOrderId(id)}
                   />
                 ))}
                 <div style={{ borderRadius: 12, overflow: "hidden", border: "1px solid #E5E7EB" }}>
@@ -1284,6 +1321,10 @@ export default function TrackOrderClient() {
           </div>
         </div>
       )}
+      <GstInvoiceModal
+        orderId={invoiceOrderId}
+        onClose={() => setInvoiceOrderId(null)}
+      />
     </div>
   )
 }

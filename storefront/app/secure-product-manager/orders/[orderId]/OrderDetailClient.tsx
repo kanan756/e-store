@@ -14,6 +14,7 @@ import {
 } from "../order-utils"
 import OrderTimeline from "../OrderTimeline"
 import DelhiveryShipmentCard from "@/components/DelhiveryShipmentCard"
+import GstInvoiceModal from "@/components/GstInvoiceModal"
 
 interface OrderDetailClientProps {
   initialOrder: Order
@@ -40,6 +41,7 @@ export default function OrderDetailClient({
     defaultRemarks: string
   } | null>(null)
   const [actionRemarks, setActionRemarks] = useState("")
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false)
 
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null)
 
@@ -265,6 +267,39 @@ export default function OrderDetailClient({
 
           {/* Action buttons */}
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => setShowInvoiceModal(true)}
+              style={{
+                padding: "10px 16px",
+                borderRadius: 8,
+                border: "1px solid #D1D5DB",
+                background: "#FFFFFF",
+                color: "#17191C",
+                fontSize: 13.5,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              View GST Invoice
+            </button>
+            <a
+              href={`/api/invoice?orderId=${encodeURIComponent(order.orderId)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                padding: "10px 16px",
+                borderRadius: 8,
+                border: "1px solid #F36B12",
+                background: "#FFF7ED",
+                color: "#D9570A",
+                fontSize: 13.5,
+                fontWeight: 700,
+                textDecoration: "none",
+              }}
+            >
+              Download Invoice PDF
+            </a>
             {isAwaitingAcceptance && (
               <>
                 <button
@@ -832,6 +867,10 @@ export default function OrderDetailClient({
           </div>
         </div>
       )}
+      <GstInvoiceModal
+        orderId={showInvoiceModal ? order.orderId : null}
+        onClose={() => setShowInvoiceModal(false)}
+      />
     </div>
   )
 }

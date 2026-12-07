@@ -61,8 +61,17 @@ const packOptionSchema = z.object({
   id: z.string().min(1),
   quantity: z.number().int().min(1, "Pack quantity must be at least 1").max(10000),
   label: z.string().trim().min(1, "Pack label is required").max(60),
+  status: z.enum(["Active", "Inactive"]).optional(),
   price: z.number().min(0, "Pack price cannot be negative"),
   discountPrice: z.number().min(0, "Pack discount price cannot be negative").optional().nullable(),
+  grossAmount: z.number().min(0).optional().nullable(),
+  discountAmount: z.number().min(0).optional().nullable(),
+  discountPercent: z.number().min(0).max(100).optional().nullable(),
+  taxableValue: z.number().min(0).optional().nullable(),
+  igstRate: z.number().min(0).optional().nullable(),
+  igstAmount: z.number().min(0).optional().nullable(),
+  cgstAmount: z.number().min(0).optional().nullable(),
+  cess: z.number().min(0).optional().nullable(),
   available: z.boolean().default(true),
   activeStock: z.number().int().min(0, "Pack active stock cannot be negative").optional().nullable(),
   stock: z.number().int().min(0, "Pack stock cannot be negative").optional().nullable(),
@@ -90,6 +99,14 @@ const updateProductSchema = z
     height: z.number().positive("Height must be a positive number (cm)").optional(),
     actualWeight: z.number().positive("Actual weight must be a positive number").optional(),
     weightUnit: z.enum(["g", "kg"]).optional(),
+    hsn: z.string().trim().min(1, "HSN code is required").max(20).optional(),
+    igstRate: z.number().min(0, "IGST rate cannot be negative").optional(),
+    cess: z.number().min(0, "CESS cannot be negative").optional(),
+    grossAmount: z.number().min(0, "Gross Amount cannot be negative").optional(),
+    discountAmount: z.number().min(0, "Discount Amount cannot be negative").optional(),
+    taxableValue: z.number().min(0, "Taxable Value cannot be negative").optional(),
+    igstAmount: z.number().min(0, "IGST Amount cannot be negative").optional(),
+    cgstAmount: z.number().min(0, "CGST Amount cannot be negative").optional(),
     status: z.enum(["Active", "Inactive"]).optional(),
     primaryImage: z.string().optional(),
     additionalImages: z.array(mediaItemSchema).optional(),
@@ -302,9 +319,10 @@ export async function PUT(
                 ? Math.max(0, prevPack.activeStock)
                 : oldPackPassive
 
+            const packStatus = p.status ?? (p.available === false ? "Inactive" : "Active")
             const packActiveInput = p.activeStock !== undefined ? p.activeStock : p.stock
             if (packActiveInput == null) {
-              return { ...p, activeStock: null, stock: null }
+              return { ...p, status: packStatus, available: packStatus === "Active", activeStock: null, stock: null }
             }
             const packReserved =
               oldPackActive != null && oldPackPassive != null
@@ -313,6 +331,8 @@ export async function PUT(
             const newPackPassive = Math.max(0, packActiveInput - packReserved)
             return {
               ...p,
+              status: packStatus,
+              available: packStatus === "Active",
               activeStock: packActiveInput,
               stock: newPackPassive,
             }

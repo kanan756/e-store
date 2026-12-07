@@ -322,18 +322,30 @@ export async function sendOrderConfirmationEmail({
 
   let attachments = [];
   try {
-    const pdfBuffer = await generateInvoicePdf({
-      orderId,
-      customerName,
-      email: to,
-      items: invoiceItems,
-      amount,
-    });
-    attachments.push({
-      filename: `Invoice_${orderId}.pdf`,
-      content: pdfBuffer,
-      contentType: "application/pdf",
-    });
+    const { ensureOrderInvoice } = await import("./sheets");
+    const ensured = await ensureOrderInvoice(orderId).catch(() => null);
+    if (ensured) {
+      const { generateGstInvoicePdf } = await import("./pdf");
+      const pdfBuffer = await generateGstInvoicePdf(ensured.invoice);
+      attachments.push({
+        filename: `Invoice_${ensured.invoice.invoiceNumber || orderId}.pdf`,
+        content: pdfBuffer,
+        contentType: "application/pdf",
+      });
+    } else {
+      const pdfBuffer = await generateInvoicePdf({
+        orderId,
+        customerName,
+        email: to,
+        items: invoiceItems,
+        amount,
+      });
+      attachments.push({
+        filename: `Invoice_${orderId}.pdf`,
+        content: pdfBuffer,
+        contentType: "application/pdf",
+      });
+    }
   } catch (err) {
     console.error("Failed to generate PDF invoice for email:", err);
   }

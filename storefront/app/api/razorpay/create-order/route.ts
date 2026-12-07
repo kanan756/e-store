@@ -374,6 +374,8 @@ export async function POST(request: Request) {
         return {
           productId: matched?.productId || matched?.id || line.pid || "",
           name: matched?.name || line.name || "Product",
+          description: matched?.shortDescription || matched?.description || "",
+          hsn: matched?.hsn || "",
           imageUrl: matched?.primaryImage || matched?.imageUrl || "",
           colorName: line.cname || "",
           packId: matchedPack?.id || line.packId || "",
@@ -383,6 +385,13 @@ export async function POST(request: Request) {
           regularPrice: pricing ? pricing.regularPrice : undefined,
           discountPrice: pricing && pricing.hasDiscount ? pricing.sellingPrice : null,
           effectivePrice: pricing ? pricing.sellingPrice : undefined,
+          igstRate: matchedPack?.igstRate ?? matched?.igstRate ?? 0,
+          cess: matchedPack?.cess ?? matched?.cess ?? 0,
+          grossAmount: matchedPack?.grossAmount ?? matched?.grossAmount,
+          discountAmount: matchedPack?.discountAmount ?? matched?.discountAmount,
+          taxableValue: matchedPack?.taxableValue ?? matched?.taxableValue,
+          igstAmount: matchedPack?.igstAmount ?? matched?.igstAmount,
+          cgstAmount: matchedPack?.cgstAmount ?? matched?.cgstAmount,
         }
       })
 
