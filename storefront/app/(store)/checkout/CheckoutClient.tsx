@@ -446,6 +446,13 @@ export default function CheckoutClient() {
             dimensions: data.dimensions,
           })
           setShippingError(null)
+          if (data.city || data.state) {
+            setForm((prev) => ({
+              ...prev,
+              city: data.city || prev.city,
+              province: data.state || prev.province,
+            }))
+          }
           try {
             sessionStorage.setItem("claspo_delivery_pincode", cleanPin)
             localStorage.setItem("claspo_delivery_pincode", cleanPin)
@@ -981,14 +988,29 @@ export default function CheckoutClient() {
                 />
               </div>
 
-              <div style={{ marginBottom: 18 }}>
-                <Field label="Address" placeholder="123 Street Name, Area" value={form.address1} onChange={set("address1")} required maxLength={200} />
+              <div className="fields-3col" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 18, marginBottom: 18 }}>
+                <div>
+                  <Field
+                    label="Postal Code"
+                    placeholder="380008"
+                    value={form.postalCode}
+                    onChange={set("postalCode")}
+                    inputMode="numeric"
+                    maxLength={6}
+                    required
+                  />
+                  {shippingLoading && /^[1-9][0-9]{5}$/.test(form.postalCode.trim()) && (
+                    <div style={{ fontSize: 11.5, color: "#6B7280", marginTop: 4 }}>
+                      Detecting city &amp; state…
+                    </div>
+                  )}
+                </div>
+                <Field label="City" placeholder="Ahmedabad" value={form.city} onChange={set("city")} required maxLength={100} />
+                <Field label="State / Province" placeholder="Gujarat" value={form.province} onChange={set("province")} required maxLength={100} />
               </div>
 
-              <div className="fields-3col" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 18, marginBottom: 18 }}>
-                <Field label="City" placeholder="New York" value={form.city} onChange={set("city")} required maxLength={100} />
-                <Field label="State / Province" placeholder="NY" value={form.province} onChange={set("province")} required maxLength={100} />
-                <Field label="Postal Code" placeholder="10001" value={form.postalCode} onChange={set("postalCode")} required maxLength={10} />
+              <div style={{ marginBottom: 18 }}>
+                <Field label="Address" placeholder="House No., Building, Street, Area" value={form.address1} onChange={set("address1")} required maxLength={200} />
               </div>
 
               <div style={{ marginBottom: 24 }}>

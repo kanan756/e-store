@@ -155,6 +155,28 @@ export async function POST(request: Request) {
 
     const finalShippingCharge = freeShipping ? 0 : (rateResult.shippingCharge ?? 0)
 
+    let resolvedCity = (rateResult.city || "").trim()
+    let resolvedState = (rateResult.state || "").trim()
+
+    // Free permanent fallback via India Post public API if Delhivery did not include city/state
+    if (!resolvedCity || !resolvedState) {
+      try {
+        const poRes = await fetch(`https://api.postalpincode.in/pincode/${encodeURIComponent(pincode)}`, {
+          signal: AbortSignal.timeout(3500),
+        })
+        if (poRes.ok) {
+          const poData = await poRes.json()
+          const postOffice = Array.isArray(poData) ? poData[0]?.PostOffice?.[0] : null
+          if (postOffice) {
+            if (!resolvedCity) resolvedCity = String(postOffice.District || postOffice.Block || "").trim()
+            if (!resolvedState) resolvedState = String(postOffice.State || "").trim()
+          }
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+
     return NextResponse.json({
       success: true,
       shippingCharge: finalShippingCharge,
@@ -169,6 +191,8 @@ export async function POST(request: Request) {
       dimensions: rateResult.dimensions,
       pincode: rateResult.destinationPincode,
       originPincode: rateResult.originPincode,
+      city: resolvedCity,
+      state: resolvedState,
     })
   } catch (err: any) {
     console.error("Shipping calculate API error:", err)

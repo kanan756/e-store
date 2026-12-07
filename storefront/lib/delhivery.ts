@@ -61,8 +61,61 @@ export interface ShippingRateCalculationResult {
   shippingProvider: "Delhivery"
   originPincode?: string
   destinationPincode?: string
+  city?: string
+  state?: string
   error?: string
   unconfigured?: boolean
+}
+
+const INDIAN_STATE_CODE_MAP: Record<string, string> = {
+  AN: "Andaman and Nicobar Islands",
+  AP: "Andhra Pradesh",
+  AR: "Arunachal Pradesh",
+  AS: "Assam",
+  BR: "Bihar",
+  CH: "Chandigarh",
+  CG: "Chhattisgarh",
+  CT: "Chhattisgarh",
+  DD: "Dadra and Nagar Haveli and Daman and Diu",
+  DN: "Dadra and Nagar Haveli and Daman and Diu",
+  DL: "Delhi",
+  GA: "Goa",
+  GJ: "Gujarat",
+  HR: "Haryana",
+  HP: "Himachal Pradesh",
+  JK: "Jammu and Kashmir",
+  JH: "Jharkhand",
+  KA: "Karnataka",
+  KL: "Kerala",
+  LA: "Ladakh",
+  LD: "Lakshadweep",
+  MP: "Madhya Pradesh",
+  MH: "Maharashtra",
+  MN: "Manipur",
+  ML: "Meghalaya",
+  MZ: "Mizoram",
+  NL: "Nagaland",
+  OD: "Odisha",
+  OR: "Odisha",
+  PY: "Puducherry",
+  PB: "Punjab",
+  RJ: "Rajasthan",
+  SK: "Sikkim",
+  TN: "Tamil Nadu",
+  TG: "Telangana",
+  TS: "Telangana",
+  TR: "Tripura",
+  UP: "Uttar Pradesh",
+  UK: "Uttarakhand",
+  UT: "Uttarakhand",
+  WB: "West Bengal",
+}
+
+export function resolveIndianStateName(raw?: string): string {
+  const cleaned = String(raw || "").trim()
+  if (!cleaned) return ""
+  const upper = cleaned.toUpperCase()
+  return INDIAN_STATE_CODE_MAP[upper] || cleaned
 }
 
 /**
@@ -384,6 +437,8 @@ export async function calculateDelhiveryShippingRate(params: {
       dimensions: packageResult.dimensions,
       originPincode: config.pickupPincode,
       destinationPincode: cleanPin,
+      city: serviceability.district || "",
+      state: resolveIndianStateName(serviceability.state),
     }
   } catch (err: any) {
     console.error("Delhivery rate calculation network error:", err)
