@@ -287,6 +287,7 @@ export async function generateInvoicePdf(input: LegacyInvoiceInput): Promise<Buf
       totalCess: 0,
       handlingCharges: 0,
       walletDiscount: 0,
+      couponDiscountPercent: 0,
       grandTotal: input.amount || subtotal,
     },
   });

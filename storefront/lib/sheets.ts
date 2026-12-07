@@ -452,6 +452,9 @@ export interface Order {
   billingAddress?: string
   invoiceSnapshot?: string
   customerGstin?: string
+  // Optional coupon fields (if saved on order)
+  couponCode?: string
+  couponDiscountPercent?: number
 }
 
 export interface ShipmentEventRecord {
@@ -1502,6 +1505,9 @@ export async function appendOrder(orderData: {
   billingAddress?: string
   invoiceSnapshot?: string
   customerGstin?: string
+  // Optional coupon fields (if saved on order)
+  couponCode?: string
+  couponDiscountPercent?: number
 }): Promise<string> {
   const orderId = orderData.orderId || `ORD-${Date.now()}`
   const orderNumber = orderData.orderNumber || `CLS-${Date.now().toString().slice(-6)}`
@@ -1573,6 +1579,8 @@ export async function appendOrder(orderData: {
             updatedAt: now,
             deliveryPincode: orderData.deliveryPincode || "",
             customerGstin: orderData.customerGstin || "",
+            couponCode: orderData.couponCode,
+            couponDiscountPercent: orderData.couponDiscountPercent,
           },
           catalogProducts,
           resolvedInvoiceNumber,
