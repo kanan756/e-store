@@ -115,8 +115,8 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
 
       // Product Table Header (A4 usable width: 523pt from x=36 to x=559)
       const cols = [
-        { label: "Product", x: 38, w: 78, align: "left" as const },
-        { label: "Description", x: 118, w: 84, align: "left" as const },
+        { label: "Product", x: 38, w: 110, align: "left" as const },
+        { label: "HSN", x: 150, w: 52, align: "center" as const },
         { label: "Quantity", x: 204, w: 32, align: "center" as const },
         { label: "Gross Amount", x: 238, w: 54, align: "right" as const },
         { label: "Discount Amt", x: 294, w: 50, align: "right" as const },
@@ -140,13 +140,11 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
 
       for (let idx = 0; idx < invoice.items.length; idx++) {
         const item = invoice.items[idx];
-        const descText = item.hsn ? `${item.description}\nHSN: ${item.hsn}` : item.description;
+        const hsnText = item.hsn || "—";
 
         doc.font("Helvetica-Bold").fontSize(7.5);
         const h1 = doc.heightOfString(item.productName, { width: cols[0].w });
-        doc.font("Helvetica").fontSize(7);
-        const h2 = doc.heightOfString(descText, { width: cols[1].w });
-        const rowH = Math.max(20, h1 + 4, h2 + 4);
+        const rowH = Math.max(20, h1 + 4);
 
         if (y + rowH > doc.page.height - 190) {
           doc.addPage();
@@ -159,8 +157,8 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
 
         doc.fillColor(DARK).font("Helvetica-Bold").fontSize(7.5)
           .text(item.productName, cols[0].x, y, { width: cols[0].w });
-        doc.fillColor(MUTED).font("Helvetica").fontSize(7)
-          .text(descText, cols[1].x, y, { width: cols[1].w });
+        doc.fillColor(MUTED).font("Helvetica").fontSize(7.5)
+          .text(hsnText, cols[1].x, y, { width: cols[1].w, align: "center" });
 
         doc.fillColor(DARK).font("Helvetica").fontSize(7)
           .text(String(item.quantity), cols[2].x, y, { width: cols[2].w, align: "center" })
@@ -226,7 +224,7 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
           align: "center",
           width: 523,
         })
-        .text("For support, contact info@claspo.store or +91 76228 79463.", 36, footerY + 12, {
+        .text("For support, contact support@claspo.store or +91 6351854283.", 36, footerY + 12, {
           align: "center",
           width: 523,
         });

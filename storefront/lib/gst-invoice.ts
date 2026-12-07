@@ -4,8 +4,8 @@ export const SELLER_DETAILS = {
   companyName: "CLASPO UTILITIES PRIVATE LIMITED",
   address: "306, Radhe Kishan Arista, oppo. Hirabhai Tower, Maninagar, Ahmedabad, Gujarat - 380008",
   state: "Gujarat",
-  email: "info@claspo.store",
-  phone: "+91 76228 79463",
+  email: "support@claspo.store",
+  phone: "+91 6351854283",
 } as const
 
 export interface GstInvoiceLineItem {
@@ -188,9 +188,20 @@ export function generateUniqueInvoiceNumber(
   existingOrders: Array<{ invoiceNumber?: string }>,
   referenceDate?: string
 ): string {
-  const d = referenceDate ? new Date(referenceDate) : new Date()
-  const year = Number.isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear()
-  const prefix = `INV-${year}-`
+  const rawDate = referenceDate ? new Date(referenceDate) : new Date()
+  const d = Number.isNaN(rawDate.getTime()) ? new Date() : rawDate
+
+  // Format MM, DD, YY in Asia/Kolkata timezone
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "2-digit",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(d)
+  const mm = parts.find((p) => p.type === "month")?.value ?? String(d.getMonth() + 1).padStart(2, "0")
+  const dd = parts.find((p) => p.type === "day")?.value ?? String(d.getDate()).padStart(2, "0")
+  const yy = parts.find((p) => p.type === "year")?.value ?? String(d.getFullYear()).slice(-2)
+
   const used = new Set<string>()
   let maxSeq = 0
 
@@ -198,8 +209,9 @@ export function generateUniqueInvoiceNumber(
     const inv = (o.invoiceNumber || "").trim()
     if (!inv) continue
     used.add(inv)
-    if (inv.startsWith(prefix)) {
-      const seq = parseInt(inv.slice(prefix.length), 10)
+    const claMatch = inv.match(/^CLA\d{4}(\d{5})\d{2}$/)
+    if (claMatch) {
+      const seq = parseInt(claMatch[1], 10)
       if (Number.isFinite(seq) && seq > maxSeq) {
         maxSeq = seq
       }
@@ -207,10 +219,10 @@ export function generateUniqueInvoiceNumber(
   }
 
   let next = maxSeq + 1
-  let candidate = `${prefix}${String(next).padStart(4, "0")}`
+  let candidate = `CLA${mm}${dd}${String(next).padStart(5, "0")}${yy}`
   while (used.has(candidate)) {
     next++
-    candidate = `${prefix}${String(next).padStart(4, "0")}`
+    candidate = `CLA${mm}${dd}${String(next).padStart(5, "0")}${yy}`
   }
   return candidate
 }
@@ -278,6 +290,7 @@ export function buildGstInvoiceFromOrder(
       if (parsed && parsed.calculationVersion === 2 && Array.isArray(parsed.items) && parsed.summary) {
         return {
           ...parsed,
+          soldBy: SELLER_DETAILS,
           isIntraState: false,
           customerGstin: parsed.customerGstin || (order.customerGstin ? sanitizeGstin(order.customerGstin) : undefined),
           invoiceNumber: order.invoiceNumber || overrideInvoiceNumber || parsed.invoiceNumber,
