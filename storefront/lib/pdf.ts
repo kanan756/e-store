@@ -194,9 +194,7 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
       const boxWidth = 523;
 
       for (const row of calcRows) {
-        doc.font("Helvetica").fontSize(8);
-        const exprH = doc.heightOfString(row.expression, { width: 250 });
-        const rowHeight = row.highlight ? Math.max(28, exprH + 12) : Math.max(18, exprH + 8);
+        const rowHeight = row.highlight ? 26 : 19;
 
         if (sy + rowHeight > doc.page.height - 65) {
           doc.addPage();
@@ -206,20 +204,16 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
         if (row.highlight) {
           doc.rect(boxX, sy, boxWidth, rowHeight).fill(PRIMARY);
           doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(10)
-            .text(row.label, boxX + 10, sy + 7, { width: 140, align: "left" });
-          doc.fillColor("#FFF7ED").font("Helvetica").fontSize(7.5)
-            .text(row.expression, boxX + 154, sy + 8, { width: 250, align: "left" });
+            .text(row.label, boxX + 12, sy + 7, { width: 250, align: "left" });
           doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(10.5)
-            .text(row.result, boxX + 410, sy + 7, { width: 103, align: "right" });
+            .text(row.result, boxX + 270, sy + 7, { width: 241, align: "right" });
           sy += rowHeight + 4;
         } else {
           doc.rect(boxX, sy, boxWidth, rowHeight).fillAndStroke("#FFFFFF", BORDER);
-          doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8)
-            .text(row.label, boxX + 10, sy + 5, { width: 140, align: "left" });
-          doc.fillColor(MUTED).font("Helvetica").fontSize(7.8)
-            .text(row.expression, boxX + 154, sy + 5, { width: 250, align: "left" });
-          doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8)
-            .text(row.result, boxX + 410, sy + 5, { width: 103, align: "right" });
+          doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8.5)
+            .text(row.label, boxX + 12, sy + 5, { width: 250, align: "left" });
+          doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8.5)
+            .text(row.result, boxX + 270, sy + 5, { width: 241, align: "right" });
           sy += rowHeight;
         }
       }

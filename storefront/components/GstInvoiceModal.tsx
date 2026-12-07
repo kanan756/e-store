@@ -379,8 +379,8 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                       <div
                         key={row.label}
                         style={{
-                          display: "grid",
-                          gridTemplateColumns: "minmax(150px, 190px) 1fr auto",
+                          display: "flex",
+                          justifyContent: "space-between",
                           alignItems: "center",
                           gap: 12,
                           padding: "12px 16px",
@@ -390,9 +390,6 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                         }}
                       >
                         <span style={{ fontSize: 14 }}>{row.label}</span>
-                        <span style={{ fontSize: 12, color: "#FFF7ED", fontWeight: 500 }}>
-                          {row.expression}
-                        </span>
                         <span style={{ fontSize: 15, textAlign: "right", whiteSpace: "nowrap" }}>
                           {row.result}
                         </span>
@@ -401,8 +398,8 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                       <div
                         key={row.label}
                         style={{
-                          display: "grid",
-                          gridTemplateColumns: "minmax(150px, 190px) 1fr auto",
+                          display: "flex",
+                          justifyContent: "space-between",
                           alignItems: "center",
                           gap: 12,
                           padding: "10px 16px",
@@ -412,7 +409,6 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                         }}
                       >
                         <span style={{ fontWeight: 700, color: "#17191C" }}>{row.label}</span>
-                        <span style={{ color: "#4B5563" }}>{row.expression}</span>
                         <span style={{ fontWeight: 700, color: "#17191C", textAlign: "right", whiteSpace: "nowrap" }}>
                           {row.result}
                         </span>
