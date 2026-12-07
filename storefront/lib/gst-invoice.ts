@@ -302,7 +302,6 @@ export function buildGstInvoiceFromOrder(
   if (order.invoiceSnapshot && order.invoiceSnapshot.trim().startsWith("{")) {
     try {
       const parsed = JSON.parse(order.invoiceSnapshot) as GstInvoiceData
-<<<<<<< HEAD
       if (parsed && Array.isArray(parsed.items) && parsed.summary) {
         const normalizedItems: GstInvoiceLineItem[] = parsed.items.map((item) => {
           const qty = Math.max(1, Math.floor(Number(item.quantity) || 1))
@@ -352,9 +351,8 @@ export function buildGstInvoiceFromOrder(
         )
         const couponCode = (parsed.summary.couponCode ?? order.couponCode ?? "").trim() || undefined
         const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
-=======
+
       if (parsed && parsed.calculationVersion === 2 && Array.isArray(parsed.items) && parsed.summary) {
->>>>>>> ea50953cb9e88420f3032ccc04be202100fdaec0
         return {
           ...parsed,
           soldBy: SELLER_DETAILS,
@@ -362,7 +360,6 @@ export function buildGstInvoiceFromOrder(
           customerGstin: parsed.customerGstin || (order.customerGstin ? sanitizeGstin(order.customerGstin) : undefined),
           invoiceNumber: order.invoiceNumber || overrideInvoiceNumber || parsed.invoiceNumber,
           invoiceDate: order.invoiceDate || overrideInvoiceDate || parsed.invoiceDate,
-<<<<<<< HEAD
           items: normalizedItems,
           summary: {
             ...parsed.summary,
@@ -380,8 +377,6 @@ export function buildGstInvoiceFromOrder(
             ...(couponCode ? { couponCode } : {}),
             grandTotal,
           },
-=======
->>>>>>> ea50953cb9e88420f3032ccc04be202100fdaec0
         }
       }
     } catch {
