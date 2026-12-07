@@ -58,7 +58,7 @@ export function calculatePackPricing(params: {
   const sellingPrice = round2(Math.max(0, params.sellingPrice))
   const igstRate = round2(Math.max(0, params.igstRate))
   const igstAmount = igstRate > 0 ? round2((sellingPrice * igstRate) / (100 + igstRate)) : 0
-  const grossAmount = round2(sellingPrice - igstAmount)
+  const grossAmount = round2(sellingPrice)
 
   return {
     mrp,

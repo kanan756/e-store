@@ -1879,7 +1879,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                     </div>
                     <div>
                       <label className="pm-label" style={{ fontSize: 11.5 }}>
-                        Gross Amount (₹) — MRP − Selling − IGST
+                        Gross Amount (₹)
                       </label>
                       <input
                         type="text"
