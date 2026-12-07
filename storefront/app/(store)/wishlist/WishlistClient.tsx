@@ -8,6 +8,7 @@ import { useWishlist } from "@/context/wishlist-context"
 import { useCart } from "@/context/cart-context"
 import type { Product } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
+import { getProductCardDisplayPricing } from "@/lib/pricing"
 import BackButton from "@/components/BackButton"
 import ClaspoLoader from "@/components/ClaspoLoader"
 
@@ -45,24 +46,33 @@ export default function WishlistClient({ products }: { products: Product[] }) {
   }
 
   const handleMoveToCart = (product: Product) => {
-    const effectivePrice =
-      product.discountPrice != null && product.discountPrice > 0 && product.discountPrice < product.price
-        ? product.discountPrice
-        : product.price
+    const pricing = getProductCardDisplayPricing(product)
+    if (pricing.allPacksUnavailable) return
+    if (pricing.availablePacks.length > 1) {
+      window.location.href = `/products/${product.handle || product.id}`
+      return
+    }
+    const singlePack = pricing.availablePacks.length === 1 ? pricing.availablePacks[0] : null
     addItem({
       id: product.handle || product.id,
       productId: product.productId || product.id,
       name: product.name,
-      price: effectivePrice,
-      regularPrice: product.price,
-      discountPrice:
-        product.discountPrice != null && product.discountPrice > 0 && product.discountPrice < product.price
-          ? product.discountPrice
-          : null,
-      stock: product.stock,
+      price: pricing.sellingPrice,
+      regularPrice: pricing.regularPrice,
+      discountPrice: pricing.hasDiscount ? pricing.discountPrice : null,
+      stock: singlePack?.stock != null ? singlePack.stock : product.stock,
       inStock: product.inStock,
       imageUrl: product.imageUrl || product.primaryImage || "",
       category: product.category,
+      selectedPack: singlePack
+        ? {
+            id: singlePack.id,
+            quantity: singlePack.quantity,
+            label: singlePack.label,
+            price: singlePack.price,
+            discountPrice: singlePack.discountPrice ?? null,
+          }
+        : null,
     })
   }
 
@@ -127,12 +137,13 @@ export default function WishlistClient({ products }: { products: Product[] }) {
               const handle = product.handle || product.id
               const href = `/products/${handle}`
               const imgUrl = product.primaryImage || product.imageUrl?.split(",")[0]?.trim() || ""
-              const hasDiscount =
-                product.discountPrice != null &&
-                product.discountPrice > 0 &&
-                product.discountPrice < product.price
-              const displayPrice = hasDiscount ? product.discountPrice! : product.price
-              const outOfStock = !product.inStock || (product.stock !== undefined && product.stock <= 0)
+              const cardPricing = getProductCardDisplayPricing(product)
+              const hasDiscount = cardPricing.hasDiscount
+              const displayPrice = cardPricing.sellingPrice
+              const outOfStock =
+                !product.inStock ||
+                cardPricing.allPacksUnavailable ||
+                (!cardPricing.hasPackOptions && product.stock !== undefined && product.stock <= 0)
 
               return (
                 <div
@@ -184,12 +195,16 @@ export default function WishlistClient({ products }: { products: Product[] }) {
                     </Link>
 
                     <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: "auto" }}>
-                      <span style={{ fontSize: 18, fontWeight: 900, color: "#17191C" }}>
-                        {displayPrice > 0 ? formatPrice(displayPrice) : "Contact for Price"}
+                      <span style={{ fontSize: 18, fontWeight: 900, color: outOfStock ? "#747474" : "#17191C" }}>
+                        {cardPricing.allPacksUnavailable
+                          ? "Unavailable"
+                          : displayPrice > 0
+                            ? formatPrice(displayPrice)
+                            : "Contact for Price"}
                       </span>
-                      {hasDiscount && (
+                      {hasDiscount && !cardPricing.allPacksUnavailable && (
                         <span style={{ fontSize: 13, color: "#9CA3AF", textDecoration: "line-through" }}>
-                          {formatPrice(product.price)}
+                          {formatPrice(cardPricing.regularPrice)}
                         </span>
                       )}
                     </div>

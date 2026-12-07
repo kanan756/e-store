@@ -13,6 +13,7 @@ import type {
   ProductColorVariant,
   ProductPackOption,
 } from "@/lib/sheets"
+import { calculatePackPricing } from "@/lib/pricing"
 
 interface ProductFormProps {
   initialData?: Product
@@ -159,21 +160,29 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   // Pack / Quantity Options State
   const [packOptions, setPackOptions] = useState<ProductPackOption[]>(() => {
     if (Array.isArray(initialData?.packOptions) && initialData.packOptions.length > 0) {
-      return initialData.packOptions
+      return initialData.packOptions.map((p) => {
+        const mrp = p.price ?? 0
+        const selling = p.discountPrice != null && p.discountPrice > 0 ? p.discountPrice : mrp
+        const rate = p.igstRate ?? initialData.igstRate ?? 0
+        const calc = calculatePackPricing({ mrp, sellingPrice: selling, igstRate: rate })
+        return {
+          ...p,
+          price: calc.mrp,
+          discountPrice: calc.sellingPrice < calc.mrp ? calc.sellingPrice : null,
+          igstRate: calc.igstRate,
+          igstAmount: p.igstAmount ?? calc.igstAmount,
+          grossAmount: p.grossAmount ?? calc.grossAmount,
+        }
+      })
     }
     if (isEdit && initialData) {
-      const regular = initialData.price ?? 0
+      const mrp = initialData.price ?? 0
       const selling =
-        initialData.discountPrice != null && initialData.discountPrice > 0 && initialData.discountPrice < regular
+        initialData.discountPrice != null && initialData.discountPrice > 0 && initialData.discountPrice < mrp
           ? initialData.discountPrice
-          : null
-      const discAmt =
-        initialData.discountAmount != null
-          ? initialData.discountAmount
-          : selling != null
-            ? Math.max(0, Math.round((regular - selling) * 100) / 100)
-            : 0
-      const discPct = regular > 0 && discAmt > 0 ? Math.round((discAmt / regular) * 10000) / 100 : 0
+          : mrp
+      const rate = initialData.igstRate ?? 0
+      const calc = calculatePackPricing({ mrp, sellingPrice: selling, igstRate: rate })
       const packStatus: "Active" | "Inactive" = initialData.status === "Inactive" ? "Inactive" : "Active"
       return [
         {
@@ -182,16 +191,11 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
           label: "Pack of 1",
           status: packStatus,
           available: packStatus === "Active",
-          price: regular,
-          discountPrice: selling,
-          grossAmount: initialData.grossAmount ?? regular,
-          discountAmount: discAmt,
-          discountPercent: discPct,
-          taxableValue: initialData.taxableValue ?? Math.max(0, Math.round((regular - discAmt) * 100) / 100),
-          igstRate: initialData.igstRate ?? 0,
-          igstAmount: initialData.igstAmount ?? 0,
-          cgstAmount: initialData.cgstAmount ?? 0,
-          cess: initialData.cess ?? 0,
+          price: calc.mrp,
+          discountPrice: calc.sellingPrice < calc.mrp ? calc.sellingPrice : null,
+          igstRate: calc.igstRate,
+          igstAmount: initialData.igstAmount ?? calc.igstAmount,
+          grossAmount: initialData.grossAmount ?? calc.grossAmount,
           activeStock: initialData.activeStock ?? initialData.stock ?? 0,
           stock: initialData.stock ?? initialData.activeStock ?? 0,
         },
@@ -204,13 +208,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   const [packStatus, setPackStatus] = useState<"Active" | "Inactive">("Active")
   const [packPrice, setPackPrice] = useState("")
   const [packDiscountPrice, setPackDiscountPrice] = useState("")
-  const [packDiscountAmount, setPackDiscountAmount] = useState("")
-  const [packDiscountPercent, setPackDiscountPercent] = useState("")
-  const [packTaxableValue, setPackTaxableValue] = useState("")
   const [packIgstRate, setPackIgstRate] = useState("")
-  const [packIgstAmount, setPackIgstAmount] = useState("")
-  const [packCgstAmount, setPackCgstAmount] = useState("")
-  const [packCess, setPackCess] = useState("")
   const [packStock, setPackStock] = useState("")
   const [packAvailable, setPackAvailable] = useState(true)
   const [packLength, setPackLength] = useState("")
@@ -635,13 +633,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     setPackStatus("Active")
     setPackPrice("")
     setPackDiscountPrice("")
-    setPackDiscountAmount("")
-    setPackDiscountPercent("")
-    setPackTaxableValue("")
     setPackIgstRate("")
-    setPackIgstAmount("")
-    setPackCgstAmount("")
-    setPackCess("")
     setPackStock("")
     setPackAvailable(true)
     setPackLength("")
@@ -653,25 +645,16 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     setPackFormError("")
   }
 
-  const syncPackPricingFromMrpAndSelling = (nextMrpStr: string, nextSellStr: string) => {
-    const mrp = parseFloat(nextMrpStr)
-    const sell = parseFloat(nextSellStr)
-    if (Number.isFinite(mrp) && mrp >= 0 && nextSellStr.trim() !== "" && Number.isFinite(sell) && sell >= 0 && sell <= mrp) {
-      const discAmt = Math.round((mrp - sell) * 100) / 100
-      const discPct = mrp > 0 ? Math.round((discAmt / mrp) * 10000) / 100 : 0
-      setPackDiscountAmount(String(discAmt))
-      setPackDiscountPercent(String(discPct))
-      if (!packTaxableValue.trim()) {
-        setPackTaxableValue(String(sell))
-      }
-    } else if (Number.isFinite(mrp) && mrp >= 0 && nextSellStr.trim() === "") {
-      setPackDiscountAmount("0")
-      setPackDiscountPercent("0")
-      if (!packTaxableValue.trim()) {
-        setPackTaxableValue(String(mrp))
-      }
-    }
-  }
+  // Live auto-calculation for the pack currently in the builder
+  const livePackPricing = (() => {
+    const mrp = parseFloat(packPrice)
+    const selling = packDiscountPrice.trim() !== "" ? parseFloat(packDiscountPrice) : mrp
+    const rate = packIgstRate.trim() !== "" ? parseFloat(packIgstRate) : parseFloat(igstRate || "0")
+    const validMrp = Number.isFinite(mrp) && mrp >= 0 ? mrp : 0
+    const validSelling = Number.isFinite(selling) && selling >= 0 ? selling : 0
+    const validRate = Number.isFinite(rate) && rate >= 0 ? rate : 0
+    return calculatePackPricing({ mrp: validMrp, sellingPrice: validSelling, igstRate: validRate })
+  })()
 
   const handleAddOrUpdatePack = () => {
     setPackFormError("")
@@ -680,49 +663,40 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
       setPackFormError("Enter a valid whole number quantity (e.g. 1, 3, 5, 10).")
       return
     }
-    const priceNum = Number(packPrice)
-    if (packPrice.trim() === "" || !Number.isFinite(priceNum) || priceNum < 0) {
-      setPackFormError("Enter a valid MRP / Gross Amount (₹) for this pack.")
+    const mrpNum = Math.round(Number(packPrice) * 100) / 100
+    if (packPrice.trim() === "" || !Number.isFinite(mrpNum) || mrpNum < 0) {
+      setPackFormError("Enter a valid non-negative MRP (₹) for this pack.")
       return
     }
-    let discNum: number | null = null
-    if (packDiscountPrice.trim() !== "") {
-      const parsed = Number(packDiscountPrice)
-      if (!Number.isFinite(parsed) || parsed < 0) {
-        setPackFormError("Selling price cannot be negative.")
-        return
-      }
-      if (parsed > priceNum) {
-        setPackFormError("Selling price cannot be higher than MRP / Gross Amount.")
-        return
-      }
-      discNum = parsed > 0 ? parsed : null
+    const sellingInput = packDiscountPrice.trim() !== "" ? packDiscountPrice : packPrice
+    const sellingNum = Math.round(Number(sellingInput) * 100) / 100
+    if (!Number.isFinite(sellingNum) || sellingNum < 0) {
+      setPackFormError("Selling price must be a valid non-negative amount.")
+      return
+    }
+    if (sellingNum > mrpNum) {
+      setPackFormError("Selling price cannot be greater than MRP.")
+      return
     }
 
-    const parseOptNum = (val: string, label: string): number | null | "ERR" => {
-      if (!val.trim()) return null
-      const n = Math.round(Number(val) * 100) / 100
-      if (!Number.isFinite(n) || n < 0) {
-        setPackFormError(`${label} must be a non-negative number.`)
-        return "ERR"
-      }
-      return n
+    const rateSource = packIgstRate.trim() !== "" ? packIgstRate : igstRate
+    const rateNum = Math.round(Number(rateSource || "0") * 100) / 100
+    if (rateSource.trim() === "" || !Number.isFinite(rateNum) || rateNum < 0) {
+      setPackFormError("Enter a valid non-negative IGST Rate (%) for this pack.")
+      return
     }
 
-    const pDiscAmt = parseOptNum(packDiscountAmount, "Discount Amount")
-    if (pDiscAmt === "ERR") return
-    const pDiscPct = parseOptNum(packDiscountPercent, "Discount Percentage")
-    if (pDiscPct === "ERR") return
-    const pTaxable = parseOptNum(packTaxableValue, "Taxable Value")
-    if (pTaxable === "ERR") return
-    const pIgstRate = parseOptNum(packIgstRate, "IGST (%)")
-    if (pIgstRate === "ERR") return
-    const pIgstAmt = parseOptNum(packIgstAmount, "IGST (₹)")
-    if (pIgstAmt === "ERR") return
-    const pCgstAmt = parseOptNum(packCgstAmount, "CGST (₹)")
-    if (pCgstAmt === "ERR") return
-    const pCess = parseOptNum(packCess, "CESS (%)")
-    if (pCess === "ERR") return
+    const calc = calculatePackPricing({
+      mrp: mrpNum,
+      sellingPrice: sellingNum,
+      igstRate: rateNum,
+    })
+    if (calc.grossAmount < 0) {
+      setPackFormError(
+        `Gross Amount (MRP − Selling Price − IGST = ₹${calc.grossAmount.toFixed(2)}) cannot be negative.`
+      )
+      return
+    }
 
     let parsedPackStock: number | null = null
     if (packStock.trim() !== "") {
@@ -766,12 +740,6 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     }
 
     const resolvedLabel = packLabel.trim() || `Pack of ${qtyNum}`
-    const resolvedDiscAmt =
-      pDiscAmt ?? (discNum != null ? Math.max(0, Math.round((priceNum - discNum) * 100) / 100) : 0)
-    const resolvedDiscPct =
-      pDiscPct ?? (priceNum > 0 && resolvedDiscAmt > 0 ? Math.round((resolvedDiscAmt / priceNum) * 10000) / 100 : 0)
-    const resolvedTaxable =
-      pTaxable ?? Math.max(0, Math.round((priceNum - resolvedDiscAmt) * 100) / 100)
     const isPackActive = packStatus === "Active"
 
     if (editingPackId) {
@@ -791,16 +759,11 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
               label: resolvedLabel,
               status: packStatus,
               available: isPackActive,
-              price: priceNum,
-              discountPrice: discNum,
-              grossAmount: priceNum,
-              discountAmount: resolvedDiscAmt,
-              discountPercent: resolvedDiscPct,
-              taxableValue: resolvedTaxable,
-              igstRate: pIgstRate ?? (igstRate.trim() ? Number(igstRate) : 0),
-              igstAmount: pIgstAmt ?? 0,
-              cgstAmount: pCgstAmt ?? 0,
-              cess: pCess ?? (cess.trim() ? Number(cess) : 0),
+              price: calc.mrp,
+              discountPrice: calc.sellingPrice < calc.mrp ? calc.sellingPrice : null,
+              igstRate: calc.igstRate,
+              igstAmount: calc.igstAmount,
+              grossAmount: calc.grossAmount,
               activeStock: parsedPackStock,
               stock: parsedPackStock != null ? Math.max(0, parsedPackStock - packReserved) : null,
               length: pLen,
@@ -819,16 +782,11 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
         label: resolvedLabel,
         status: packStatus,
         available: isPackActive,
-        price: priceNum,
-        discountPrice: discNum,
-        grossAmount: priceNum,
-        discountAmount: resolvedDiscAmt,
-        discountPercent: resolvedDiscPct,
-        taxableValue: resolvedTaxable,
-        igstRate: pIgstRate ?? (igstRate.trim() ? Number(igstRate) : 0),
-        igstAmount: pIgstAmt ?? 0,
-        cgstAmount: pCgstAmt ?? 0,
-        cess: pCess ?? (cess.trim() ? Number(cess) : 0),
+        price: calc.mrp,
+        discountPrice: calc.sellingPrice < calc.mrp ? calc.sellingPrice : null,
+        igstRate: calc.igstRate,
+        igstAmount: calc.igstAmount,
+        grossAmount: calc.grossAmount,
         activeStock: parsedPackStock,
         stock: parsedPackStock,
         length: pLen,
@@ -850,15 +808,13 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
       pack.status === "Inactive" || pack.available === false ? "Inactive" : "Active"
     setPackStatus(st)
     setPackAvailable(st === "Active")
-    setPackPrice(String(pack.grossAmount ?? pack.price))
-    setPackDiscountPrice(pack.discountPrice != null ? String(pack.discountPrice) : "")
-    setPackDiscountAmount(pack.discountAmount != null ? String(pack.discountAmount) : "")
-    setPackDiscountPercent(pack.discountPercent != null ? String(pack.discountPercent) : "")
-    setPackTaxableValue(pack.taxableValue != null ? String(pack.taxableValue) : "")
-    setPackIgstRate(pack.igstRate != null ? String(pack.igstRate) : "")
-    setPackIgstAmount(pack.igstAmount != null ? String(pack.igstAmount) : "")
-    setPackCgstAmount(pack.cgstAmount != null ? String(pack.cgstAmount) : "")
-    setPackCess(pack.cess != null ? String(pack.cess) : "")
+    setPackPrice(String(pack.price))
+    setPackDiscountPrice(
+      pack.discountPrice != null && pack.discountPrice > 0
+        ? String(pack.discountPrice)
+        : String(pack.price)
+    )
+    setPackIgstRate(pack.igstRate != null ? String(pack.igstRate) : igstRate)
     const initialPackActive = pack.activeStock ?? pack.stock
     setPackStock(initialPackActive != null ? String(initialPackActive) : "")
     setPackLength(pack.length != null ? String(pack.length) : "")
@@ -917,8 +873,6 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
 
     const parsedIgstRate = parseRequiredNonNegative(igstRate, "IGST (%)")
     if (parsedIgstRate === null) return
-    const parsedCess = parseRequiredNonNegative(cess, "CESS (%)")
-    if (parsedCess === null) return
 
     if (packOptions.length === 0) {
       setErrorMessage("Please add at least one Pack Option with status, pricing, and inventory.")
@@ -931,7 +885,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
 
     const primaryPack =
       packOptions.find((p) => p.status !== "Inactive" && p.available !== false) || packOptions[0]
-    const regularPriceInr = Math.round((primaryPack.grossAmount ?? primaryPack.price) * 100) / 100
+    const regularPriceInr = Math.round(primaryPack.price * 100) / 100
     const discountInr =
       primaryPack.discountPrice != null && primaryPack.discountPrice > 0
         ? Math.round(primaryPack.discountPrice * 100) / 100
@@ -943,14 +897,13 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     )
       ? "Active"
       : "Inactive"
-    const derivedGross = primaryPack.grossAmount ?? regularPriceInr
-    const derivedDiscAmt =
-      primaryPack.discountAmount ??
-      (discountInr != null ? Math.max(0, Math.round((derivedGross - discountInr) * 100) / 100) : 0)
-    const derivedTaxable =
-      primaryPack.taxableValue ?? Math.max(0, Math.round((derivedGross - derivedDiscAmt) * 100) / 100)
-    const derivedIgstAmt = primaryPack.igstAmount ?? 0
-    const derivedCgstAmt = primaryPack.cgstAmount ?? 0
+    const primaryCalc = calculatePackPricing({
+      mrp: regularPriceInr,
+      sellingPrice: discountInr ?? regularPriceInr,
+      igstRate: primaryPack.igstRate ?? parsedIgstRate,
+    })
+    const derivedGross = primaryCalc.grossAmount
+    const derivedIgstAmt = primaryCalc.igstAmount
     setPricingError("")
 
     // Derive product-level dimensions/weight from existing values or the first pack option that specifies them
@@ -1013,13 +966,13 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
         actualWeight: parsedWeight,
         weightUnit: resolvedWeightUnit,
         hsn: hsn.trim(),
-        igstRate: parsedIgstRate,
-        cess: parsedCess,
+        igstRate: primaryPack.igstRate ?? parsedIgstRate,
+        cess: 0,
         grossAmount: derivedGross,
-        discountAmount: derivedDiscAmt,
-        taxableValue: derivedTaxable,
+        discountAmount: 0,
+        taxableValue: 0,
         igstAmount: derivedIgstAmt,
-        cgstAmount: derivedCgstAmt,
+        cgstAmount: 0,
       }
 
       const endpoint = isEdit
@@ -1215,7 +1168,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                 <div style={{ fontSize: 13, fontWeight: 700, color: "#17191C", marginBottom: 12 }}>
                   Tax Description
                 </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 14 }}>
                   <div className="pm-field-group" style={{ marginBottom: 0 }}>
                     <label className="pm-label">
                       HSN <span style={{ color: "#EF4444" }}>*</span>
@@ -1242,22 +1195,6 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                       placeholder="18"
                       value={igstRate}
                       onChange={(e) => setIgstRate(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div className="pm-field-group" style={{ marginBottom: 0 }}>
-                    <label className="pm-label">
-                      CESS (%) <span style={{ color: "#EF4444" }}>*</span>
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      className="pm-input"
-                      placeholder="0"
-                      value={cess}
-                      onChange={(e) => setCess(e.target.value)}
                       required
                     />
                   </div>
@@ -1813,7 +1750,6 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                       setPackQty(String(presetQty))
                       setPackLabel(`Pack of ${presetQty}`)
                       if (!packIgstRate && igstRate) setPackIgstRate(igstRate)
-                      if (!packCess && cess) setPackCess(cess)
                     }}
                     className="pm-btn pm-btn-secondary"
                     style={{ padding: "5px 12px", fontSize: 12, borderRadius: 9999 }}
@@ -1890,80 +1826,35 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                   }}
                 >
                   <div style={{ fontSize: 12.5, fontWeight: 800, color: "#17191C", marginBottom: 10 }}>
-                    B. Pricing & GST Details (INR)
+                    B. Pricing & IGST Details (INR)
                   </div>
                   <div className="pm-3col" style={{ gap: 10, marginBottom: 10 }}>
                     <div>
-                      <label className="pm-label" style={{ fontSize: 11.5 }}>MRP / Gross Amount (₹) *</label>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>MRP (₹) *</label>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         className="pm-input"
                         value={packPrice}
-                        onChange={(e) => {
-                          setPackPrice(e.target.value)
-                          syncPackPricingFromMrpAndSelling(e.target.value, packDiscountPrice)
-                        }}
+                        onChange={(e) => setPackPrice(e.target.value)}
                         placeholder="200"
                       />
                     </div>
                     <div>
-                      <label className="pm-label" style={{ fontSize: 11.5 }}>Selling Price (₹)</label>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>Selling Price (₹) *</label>
                       <input
                         type="number"
                         min="0"
                         step="0.01"
                         className="pm-input"
                         value={packDiscountPrice}
-                        onChange={(e) => {
-                          setPackDiscountPrice(e.target.value)
-                          syncPackPricingFromMrpAndSelling(packPrice, e.target.value)
-                        }}
-                        placeholder="180"
+                        onChange={(e) => setPackDiscountPrice(e.target.value)}
+                        placeholder={packPrice || "180"}
                       />
                     </div>
                     <div>
-                      <label className="pm-label" style={{ fontSize: 11.5 }}>Discount Amount (₹)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        className="pm-input"
-                        value={packDiscountAmount}
-                        onChange={(e) => setPackDiscountAmount(e.target.value)}
-                        placeholder="20"
-                      />
-                    </div>
-                  </div>
-                  <div className="pm-3col" style={{ gap: 10, marginBottom: 10 }}>
-                    <div>
-                      <label className="pm-label" style={{ fontSize: 11.5 }}>Discount (%)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="0.01"
-                        className="pm-input"
-                        value={packDiscountPercent}
-                        onChange={(e) => setPackDiscountPercent(e.target.value)}
-                        placeholder="10"
-                      />
-                    </div>
-                    <div>
-                      <label className="pm-label" style={{ fontSize: 11.5 }}>Taxable Value (₹)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        className="pm-input"
-                        value={packTaxableValue}
-                        onChange={(e) => setPackTaxableValue(e.target.value)}
-                        placeholder="0.00"
-                      />
-                    </div>
-                    <div>
-                      <label className="pm-label" style={{ fontSize: 11.5 }}>IGST (%)</label>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>IGST Rate (%) *</label>
                       <input
                         type="number"
                         min="0"
@@ -1975,41 +1866,32 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                       />
                     </div>
                   </div>
-                  <div className="pm-3col" style={{ gap: 10 }}>
+                  <div className="pm-2col" style={{ gap: 10 }}>
                     <div>
-                      <label className="pm-label" style={{ fontSize: 11.5 }}>IGST (₹)</label>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>IGST Amount (₹) — Auto-calculated</label>
                       <input
-                        type="number"
-                        min="0"
-                        step="0.01"
+                        type="text"
+                        readOnly
                         className="pm-input"
-                        value={packIgstAmount}
-                        onChange={(e) => setPackIgstAmount(e.target.value)}
-                        placeholder="0.00"
+                        value={`₹${livePackPricing.igstAmount.toFixed(2)}`}
+                        style={{ background: "#F9FAFB", color: "#374151", fontWeight: 700 }}
                       />
                     </div>
                     <div>
-                      <label className="pm-label" style={{ fontSize: 11.5 }}>CGST (₹)</label>
+                      <label className="pm-label" style={{ fontSize: 11.5 }}>
+                        Gross Amount (₹) — MRP − Selling − IGST
+                      </label>
                       <input
-                        type="number"
-                        min="0"
-                        step="0.01"
+                        type="text"
+                        readOnly
                         className="pm-input"
-                        value={packCgstAmount}
-                        onChange={(e) => setPackCgstAmount(e.target.value)}
-                        placeholder="0.00"
-                      />
-                    </div>
-                    <div>
-                      <label className="pm-label" style={{ fontSize: 11.5 }}>CESS (%)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        className="pm-input"
-                        value={packCess}
-                        onChange={(e) => setPackCess(e.target.value)}
-                        placeholder={cess || "0"}
+                        value={`₹${livePackPricing.grossAmount.toFixed(2)}`}
+                        style={{
+                          background: livePackPricing.grossAmount < 0 ? "#FEF2F2" : "#F9FAFB",
+                          color: livePackPricing.grossAmount < 0 ? "#DC2626" : "#374151",
+                          borderColor: livePackPricing.grossAmount < 0 ? "#FCA5A5" : undefined,
+                          fontWeight: 700,
+                        }}
                       />
                     </div>
                   </div>
@@ -2247,20 +2129,18 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                                 Active: {p.activeStock ?? p.stock ?? 0} | Passive: {p.stock ?? p.activeStock ?? 0}
                               </span>
                             )}
-                            {p.taxableValue != null && (
-                              <span
-                                style={{
-                                  fontSize: 11,
-                                  fontWeight: 600,
-                                  padding: "2px 8px",
-                                  borderRadius: 9999,
-                                  background: "#EFF6FF",
-                                  color: "#1D4ED8",
-                                }}
-                              >
-                                Taxable: ₹{p.taxableValue} | IGST: ₹{p.igstAmount ?? 0} | CGST: ₹{p.cgstAmount ?? 0}
-                              </span>
-                            )}
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 600,
+                                padding: "2px 8px",
+                                borderRadius: 9999,
+                                background: "#EFF6FF",
+                                color: "#1D4ED8",
+                              }}
+                            >
+                              IGST ({p.igstRate ?? 0}%): ₹{(p.igstAmount ?? 0).toFixed(2)} | Gross: ₹{(p.grossAmount ?? 0).toFixed(2)}
+                            </span>
                             {(p.length != null || p.width != null || p.height != null || p.actualWeight != null) && (
                               <span
                                 style={{

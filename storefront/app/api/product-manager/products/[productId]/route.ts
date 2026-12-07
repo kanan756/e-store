@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getProductManagerSession } from "@/lib/pm-auth"
+import { calculatePackPricing } from "@/lib/pricing"
 import {
   getProductById,
   invalidateProductsCache,
@@ -320,9 +321,31 @@ export async function PUT(
                 : oldPackPassive
 
             const packStatus = p.status ?? (p.available === false ? "Inactive" : "Active")
+            const mrp = p.price
+            const selling = p.discountPrice != null && p.discountPrice > 0 ? p.discountPrice : mrp
+            if (selling > mrp) {
+              throw new Error(`Pack "${p.label}": Selling Price cannot be greater than MRP.`)
+            }
+            const packIgstRate = p.igstRate ?? data.igstRate ?? existing.igstRate ?? 0
+            const calc = calculatePackPricing({ mrp, sellingPrice: selling, igstRate: packIgstRate })
+            if (calc.grossAmount < 0) {
+              throw new Error(`Pack "${p.label}": Gross Amount (MRP - Selling Price - IGST) cannot be negative.`)
+            }
+
             const packActiveInput = p.activeStock !== undefined ? p.activeStock : p.stock
             if (packActiveInput == null) {
-              return { ...p, status: packStatus, available: packStatus === "Active", activeStock: null, stock: null }
+              return {
+                ...p,
+                status: packStatus,
+                available: packStatus === "Active",
+                price: calc.mrp,
+                discountPrice: calc.sellingPrice < calc.mrp ? calc.sellingPrice : null,
+                igstRate: calc.igstRate,
+                igstAmount: calc.igstAmount,
+                grossAmount: calc.grossAmount,
+                activeStock: null,
+                stock: null,
+              }
             }
             const packReserved =
               oldPackActive != null && oldPackPassive != null
@@ -333,11 +356,37 @@ export async function PUT(
               ...p,
               status: packStatus,
               available: packStatus === "Active",
+              price: calc.mrp,
+              discountPrice: calc.sellingPrice < calc.mrp ? calc.sellingPrice : null,
+              igstRate: calc.igstRate,
+              igstAmount: calc.igstAmount,
+              grossAmount: calc.grossAmount,
               activeStock: packActiveInput,
               stock: newPackPassive,
             }
           })
       : undefined
+
+    const primaryUpdatedPack = nextPackOptions
+      ? nextPackOptions.find((p) => p.status !== "Inactive") || nextPackOptions[0]
+      : undefined
+    const resolvedIgstRate = primaryUpdatedPack?.igstRate ?? data.igstRate ?? existing.igstRate ?? 0
+    const resolvedProductCalc = primaryUpdatedPack
+      ? {
+          igstAmount: primaryUpdatedPack.igstAmount ?? 0,
+          grossAmount: primaryUpdatedPack.grossAmount ?? 0,
+        }
+      : calculatePackPricing({
+          mrp: resolvedPrice,
+          sellingPrice: resolvedDiscount != null && resolvedDiscount > 0 ? resolvedDiscount : resolvedPrice,
+          igstRate: resolvedIgstRate,
+        })
+    if (resolvedProductCalc.grossAmount < 0) {
+      return NextResponse.json(
+        { error: "Gross Amount (MRP - Selling Price - IGST) cannot be negative." },
+        { status: 400 }
+      )
+    }
 
     const updated = await updateProductById(productId, {
       ...data,
@@ -349,6 +398,9 @@ export async function PUT(
       colors: nextColors,
       reviews: nextReviews,
       packOptions: nextPackOptions,
+      igstRate: resolvedIgstRate,
+      igstAmount: resolvedProductCalc.igstAmount,
+      grossAmount: resolvedProductCalc.grossAmount,
     })
 
     if (!updated) {

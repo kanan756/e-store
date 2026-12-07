@@ -9,6 +9,7 @@ import { useCart } from "@/context/cart-context"
 import { useWishlist } from "@/context/wishlist-context"
 import type { Product } from "@/lib/sheets"
 import { formatPrice } from "@/lib/format"
+import { getProductCardDisplayPricing } from "@/lib/pricing"
 
 interface ProductCardProps {
   product: Product
@@ -78,40 +79,43 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
     if (first && isValidUrl(first)) primaryImage = first
   }
 
+  const cardPricing = getProductCardDisplayPricing(product)
+  const {
+    regularPrice,
+    discountPrice: parsedDiscount,
+    sellingPrice,
+    hasDiscount,
+    discountPercent,
+    hasPackOptions,
+    availablePacks,
+    allPacksUnavailable,
+  } = cardPricing
+  const singlePack = availablePacks.length === 1 ? availablePacks[0] : null
+
   const availableColors = Array.isArray(product.colors)
     ? product.colors.filter((c) => c.available !== false && (c.stock == null || c.stock > 0))
     : []
   const hasColorConfig = Array.isArray(product.colors) && product.colors.length > 0
   const allColorsUnavailable = hasColorConfig && availableColors.length === 0
   const effectivePassiveStock =
-    hasColorConfig && availableColors.length === 1 && availableColors[0].stock != null
-      ? availableColors[0].stock
-      : product.stock
+    singlePack && singlePack.stock != null
+      ? singlePack.stock
+      : hasColorConfig && availableColors.length === 1 && availableColors[0].stock != null
+        ? availableColors[0].stock
+        : product.stock
   const outOfStock =
     product.inStock === false ||
-    (effectivePassiveStock !== undefined && effectivePassiveStock <= 0) ||
-    allColorsUnavailable
+    allPacksUnavailable ||
+    allColorsUnavailable ||
+    (!hasPackOptions && effectivePassiveStock !== undefined && effectivePassiveStock <= 0)
   const isLowStock =
     !outOfStock &&
     effectivePassiveStock !== undefined &&
     effectivePassiveStock >= 1 &&
     effectivePassiveStock <= 10
 
-  // Compute pricing with discount support from Product Manager
-  const regularPrice = Number.isFinite(Number(product.price)) ? Number(product.price) : 0
-  const parsedDiscount =
-    product.discountPrice != null && Number.isFinite(Number(product.discountPrice))
-      ? Number(product.discountPrice)
-      : null
-  const hasDiscount = Boolean(
-    parsedDiscount !== null && parsedDiscount > 0 && parsedDiscount < regularPrice
-  )
-  const sellingPrice = hasDiscount ? parsedDiscount! : regularPrice
   const originalPrice = hasDiscount ? regularPrice : 0
-  const discountPercent = hasDiscount
-    ? Math.round(((regularPrice - parsedDiscount!) / regularPrice) * 100)
-    : 0
-  const hasPrice = sellingPrice > 0
+  const hasPrice = !allPacksUnavailable && sellingPrice > 0
 
   const reviews = Array.isArray(product.reviews) ? product.reviews : []
   const reviewCount = reviews.length
@@ -124,7 +128,7 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
     e.preventDefault()
     e.stopPropagation()
 
-    if (availableColors.length > 1) {
+    if (availableColors.length > 1 || availablePacks.length > 1) {
       router.push(href)
       return
     }
@@ -145,18 +149,32 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
       price: sellingPrice,
       regularPrice,
       discountPrice: hasDiscount ? parsedDiscount : null,
-      stock: autoColor?.stock != null ? autoColor.stock : product.stock,
+      stock:
+        singlePack?.stock != null
+          ? singlePack.stock
+          : autoColor?.stock != null
+            ? autoColor.stock
+            : product.stock,
       inStock: product.inStock,
       imageUrl: primaryImage || "",
       category: product.category,
       selectedColor: autoColor
         ? { id: autoColor.id, name: autoColor.name, hex: autoColor.hex }
         : null,
+      selectedPack: singlePack
+        ? {
+            id: singlePack.id,
+            quantity: singlePack.quantity,
+            label: singlePack.label,
+            price: singlePack.price,
+            discountPrice: singlePack.discountPrice ?? null,
+          }
+        : null,
     })
     setAdding(false)
     setAdded(true)
     setTimeout(() => setAdded(false), 2000)
-  }, [addItem, availableColors, product, session, router, href, sellingPrice, regularPrice, hasDiscount, parsedDiscount, primaryImage])
+  }, [addItem, availableColors, availablePacks.length, singlePack, product, session, router, href, sellingPrice, regularPrice, hasDiscount, parsedDiscount, primaryImage])
 
   const handleToggleWishlist = (e: React.MouseEvent) => {
     e.preventDefault()
@@ -431,8 +449,12 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
 
         {/* Price Row */}
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: "auto", marginBottom: isLowStock ? 8 : 16, flexWrap: "wrap" }}>
-          <span style={{ fontSize: "18px", fontWeight: 900, color: hasDiscount ? "#F36B12" : "#17191C", fontFamily: "var(--font-sora), sans-serif" }}>
-            {hasPrice ? formatPrice(sellingPrice) : "Contact for Price"}
+          <span style={{ fontSize: "18px", fontWeight: 900, color: outOfStock ? "#747474" : hasDiscount ? "#F36B12" : "#17191C", fontFamily: "var(--font-sora), sans-serif" }}>
+            {allPacksUnavailable
+              ? "Unavailable"
+              : hasPrice
+                ? formatPrice(sellingPrice)
+                : "Contact for Price"}
           </span>
 
           {hasPrice && originalPrice > 0 && (
@@ -491,8 +513,8 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
                 ? "✓ Added to Bag"
                 : adding
                   ? "Adding..."
-                  : availableColors.length > 1
-                    ? "Select Colour"
+                  : availableColors.length > 1 || availablePacks.length > 1
+                    ? "Select Option"
                     : "Add to Cart"}
           </span>
         </button>

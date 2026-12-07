@@ -2208,7 +2208,7 @@ async function fetchAllProductsFromSheets(): Promise<Product[]> {
                         status: packStatus,
                         price: packPrice,
                         discountPrice: rawDisc !== null && rawDisc > 0 ? rawDisc : null,
-                        grossAmount: numOrNull(p.grossAmount) ?? packPrice,
+                        grossAmount: numOrNull(p.grossAmount),
                         discountAmount: numOrNull(p.discountAmount),
                         discountPercent: numOrNull(p.discountPercent),
                         taxableValue: numOrNull(p.taxableValue),

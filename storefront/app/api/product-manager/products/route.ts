@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getProductManagerSession } from "@/lib/pm-auth"
+import { calculatePackPricing } from "@/lib/pricing"
 import {
   getProducts,
   getProductMetrics,
@@ -102,12 +103,12 @@ const createProductSchema = z
     weightUnit: z.enum(["g", "kg"]).default("g"),
     hsn: z.string().trim().min(1, "HSN code is required").max(20),
     igstRate: z.number().min(0, "IGST rate cannot be negative"),
-    cess: z.number().min(0, "CESS cannot be negative"),
-    grossAmount: z.number().min(0, "Gross Amount cannot be negative"),
-    discountAmount: z.number().min(0, "Discount Amount cannot be negative"),
-    taxableValue: z.number().min(0, "Taxable Value cannot be negative"),
-    igstAmount: z.number().min(0, "IGST Amount cannot be negative"),
-    cgstAmount: z.number().min(0, "CGST Amount cannot be negative"),
+    cess: z.number().min(0, "CESS cannot be negative").optional().default(0),
+    grossAmount: z.number().min(0, "Gross Amount cannot be negative").optional(),
+    discountAmount: z.number().min(0, "Discount Amount cannot be negative").optional().default(0),
+    taxableValue: z.number().min(0, "Taxable Value cannot be negative").optional(),
+    igstAmount: z.number().min(0, "IGST Amount cannot be negative").optional(),
+    cgstAmount: z.number().min(0, "CGST Amount cannot be negative").optional().default(0),
     status: z.enum(["Active", "Inactive"]).default("Active"),
     primaryImage: z.string().optional(),
     additionalImages: z.array(mediaItemSchema).default([]),
@@ -294,14 +295,49 @@ export async function POST(request: Request) {
       .map((p) => {
         const packActive = p.activeStock ?? p.stock ?? null
         const packStatus = p.status ?? (p.available === false ? "Inactive" : "Active")
+        const mrp = p.price
+        const selling = p.discountPrice != null && p.discountPrice > 0 ? p.discountPrice : mrp
+        if (selling > mrp) {
+          throw new Error(`Pack "${p.label}": Selling Price cannot be greater than MRP.`)
+        }
+        const packIgstRate = p.igstRate ?? data.igstRate
+        const calc = calculatePackPricing({ mrp, sellingPrice: selling, igstRate: packIgstRate })
+        if (calc.grossAmount < 0) {
+          throw new Error(`Pack "${p.label}": Gross Amount (MRP - Selling Price - IGST) cannot be negative.`)
+        }
         return {
           ...p,
           status: packStatus,
           available: packStatus === "Active",
+          price: calc.mrp,
+          discountPrice: calc.sellingPrice < calc.mrp ? calc.sellingPrice : null,
+          igstRate: calc.igstRate,
+          igstAmount: calc.igstAmount,
+          grossAmount: calc.grossAmount,
           activeStock: packActive,
           stock: packActive,
         }
       })
+
+    const primaryPack =
+      normalizedPackOptions.find((p) => p.status !== "Inactive") || normalizedPackOptions[0]
+    const productCalc = primaryPack
+      ? {
+          igstRate: primaryPack.igstRate ?? data.igstRate,
+          igstAmount: primaryPack.igstAmount ?? 0,
+          grossAmount: primaryPack.grossAmount ?? 0,
+        }
+      : calculatePackPricing({
+          mrp: data.price,
+          sellingPrice: data.discountPrice != null && data.discountPrice > 0 ? data.discountPrice : data.price,
+          igstRate: data.igstRate,
+        })
+    if (productCalc.grossAmount < 0) {
+      return NextResponse.json(
+        { error: "Gross Amount (MRP - Selling Price - IGST) cannot be negative." },
+        { status: 400 }
+      )
+    }
 
     const created = await createProduct({
       productId: data.productId,
@@ -330,13 +366,13 @@ export async function POST(request: Request) {
       actualWeight: data.actualWeight ?? undefined,
       weightUnit: data.weightUnit,
       hsn: data.hsn,
-      igstRate: data.igstRate,
-      cess: data.cess,
-      grossAmount: data.grossAmount,
-      discountAmount: data.discountAmount,
-      taxableValue: data.taxableValue,
-      igstAmount: data.igstAmount,
-      cgstAmount: data.cgstAmount,
+      igstRate: productCalc.igstRate,
+      cess: data.cess ?? 0,
+      grossAmount: productCalc.grossAmount,
+      discountAmount: data.discountAmount ?? 0,
+      taxableValue: data.taxableValue ?? 0,
+      igstAmount: productCalc.igstAmount,
+      cgstAmount: data.cgstAmount ?? 0,
     })
 
     revalidatePath("/")
