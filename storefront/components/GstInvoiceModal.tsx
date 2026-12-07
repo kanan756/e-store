@@ -323,7 +323,7 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                   <thead>
                     <tr style={{ background: "#F36B12", color: "#FFFFFF", textAlign: "left" }}>
                       <th style={{ padding: "10px 10px" }}>Product</th>
-                      <th style={{ padding: "10px 10px" }}>Description</th>
+                      <th style={{ padding: "10px 10px", textAlign: "center" }}>HSN</th>
                       <th style={{ padding: "10px 8px", textAlign: "center" }}>Quantity</th>
                       <th style={{ padding: "10px 8px", textAlign: "right" }}>Gross Amount</th>
                       <th style={{ padding: "10px 8px", textAlign: "right" }}>Discount Amt</th>
@@ -343,11 +343,8 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                         }}
                       >
                         <td style={{ padding: "10px 10px", fontWeight: 700 }}>{item.productName}</td>
-                        <td style={{ padding: "10px 10px", color: "#4B5563", maxWidth: 200 }}>
-                          <div>{item.description}</div>
-                          {item.hsn && (
-                            <div style={{ fontSize: 11, color: "#6B7280", marginTop: 2 }}>HSN: {item.hsn}</div>
-                          )}
+                        <td style={{ padding: "10px 10px", color: "#4B5563", textAlign: "center", fontFamily: "monospace" }}>
+                          {item.hsn || "—"}
                         </td>
                         <td style={{ padding: "10px 8px", textAlign: "center" }}>{item.quantity}</td>
                         <td style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>{formatInvoiceCurrency(item.grossAmount)}</td>

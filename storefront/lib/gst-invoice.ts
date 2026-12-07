@@ -4,8 +4,8 @@ export const SELLER_DETAILS = {
   companyName: "CLASPO UTILITIES PRIVATE LIMITED",
   address: "306, Radhe Kishan Arista, oppo. Hirabhai Tower, Maninagar, Ahmedabad, Gujarat - 380008",
   state: "Gujarat",
-  email: "info@claspo.store",
-  phone: "+91 76228 79463",
+  email: "support@claspo.store",
+  phone: "+91 6351854283",
 } as const
 
 export interface GstInvoiceLineItem {
@@ -40,6 +40,7 @@ export function isValidGstin(gstin: string): boolean {
 }
 
 export interface GstInvoiceData {
+  calculationVersion?: number
   orderId: string
   orderNumber: string
   orderDate: string
@@ -202,9 +203,20 @@ export function generateUniqueInvoiceNumber(
   existingOrders: Array<{ invoiceNumber?: string }>,
   referenceDate?: string
 ): string {
-  const d = referenceDate ? new Date(referenceDate) : new Date()
-  const year = Number.isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear()
-  const prefix = `INV-${year}-`
+  const rawDate = referenceDate ? new Date(referenceDate) : new Date()
+  const d = Number.isNaN(rawDate.getTime()) ? new Date() : rawDate
+
+  // Format MM, DD, YY in Asia/Kolkata timezone
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "2-digit",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(d)
+  const mm = parts.find((p) => p.type === "month")?.value ?? String(d.getMonth() + 1).padStart(2, "0")
+  const dd = parts.find((p) => p.type === "day")?.value ?? String(d.getDate()).padStart(2, "0")
+  const yy = parts.find((p) => p.type === "year")?.value ?? String(d.getFullYear()).slice(-2)
+
   const used = new Set<string>()
   let maxSeq = 0
 
@@ -212,8 +224,9 @@ export function generateUniqueInvoiceNumber(
     const inv = (o.invoiceNumber || "").trim()
     if (!inv) continue
     used.add(inv)
-    if (inv.startsWith(prefix)) {
-      const seq = parseInt(inv.slice(prefix.length), 10)
+    const claMatch = inv.match(/^CLA\d{4}(\d{5})\d{2}$/)
+    if (claMatch) {
+      const seq = parseInt(claMatch[1], 10)
       if (Number.isFinite(seq) && seq > maxSeq) {
         maxSeq = seq
       }
@@ -221,10 +234,10 @@ export function generateUniqueInvoiceNumber(
   }
 
   let next = maxSeq + 1
-  let candidate = `${prefix}${String(next).padStart(4, "0")}`
+  let candidate = `CLA${mm}${dd}${String(next).padStart(5, "0")}${yy}`
   while (used.has(candidate)) {
     next++
-    candidate = `${prefix}${String(next).padStart(4, "0")}`
+    candidate = `CLA${mm}${dd}${String(next).padStart(5, "0")}${yy}`
   }
   return candidate
 }
@@ -238,6 +251,7 @@ interface RawOrderItem {
   hsn?: string
   colorName?: string
   cname?: string
+  packId?: string
   packLabel?: string
   packQuantity?: number
   quantity?: number
@@ -284,10 +298,11 @@ export function buildGstInvoiceFromOrder(
   overrideInvoiceNumber?: string,
   overrideInvoiceDate?: string
 ): GstInvoiceData {
-  // Return frozen snapshot if already persisted on the order, normalizing to IGST-only fields
+  // Return frozen snapshot only if it was generated with the current v2 IGST-only forward-pricing formula
   if (order.invoiceSnapshot && order.invoiceSnapshot.trim().startsWith("{")) {
     try {
       const parsed = JSON.parse(order.invoiceSnapshot) as GstInvoiceData
+<<<<<<< HEAD
       if (parsed && Array.isArray(parsed.items) && parsed.summary) {
         const normalizedItems: GstInvoiceLineItem[] = parsed.items.map((item) => {
           const qty = Math.max(1, Math.floor(Number(item.quantity) || 1))
@@ -337,12 +352,17 @@ export function buildGstInvoiceFromOrder(
         )
         const couponCode = (parsed.summary.couponCode ?? order.couponCode ?? "").trim() || undefined
         const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
+=======
+      if (parsed && parsed.calculationVersion === 2 && Array.isArray(parsed.items) && parsed.summary) {
+>>>>>>> ea50953cb9e88420f3032ccc04be202100fdaec0
         return {
           ...parsed,
+          soldBy: SELLER_DETAILS,
           isIntraState: false,
           customerGstin: parsed.customerGstin || (order.customerGstin ? sanitizeGstin(order.customerGstin) : undefined),
           invoiceNumber: order.invoiceNumber || overrideInvoiceNumber || parsed.invoiceNumber,
           invoiceDate: order.invoiceDate || overrideInvoiceDate || parsed.invoiceDate,
+<<<<<<< HEAD
           items: normalizedItems,
           summary: {
             ...parsed.summary,
@@ -360,6 +380,8 @@ export function buildGstInvoiceFromOrder(
             ...(couponCode ? { couponCode } : {}),
             grandTotal,
           },
+=======
+>>>>>>> ea50953cb9e88420f3032ccc04be202100fdaec0
         }
       }
     } catch {
@@ -381,6 +403,12 @@ export function buildGstInvoiceFromOrder(
         ? catalogProducts.find((p) => p.name.trim().toLowerCase() === raw.name!.trim().toLowerCase())
         : undefined)
 
+    const matchedPack =
+      matched && Array.isArray(matched.packOptions) && matched.packOptions.length > 0 && (raw.packId || raw.packQuantity)
+        ? matched.packOptions.find((p) => p.id === raw.packId) ??
+          matched.packOptions.find((p) => p.quantity === raw.packQuantity)
+        : undefined
+
     const baseName = raw.name || matched?.name || "Product"
     const variantParts = [raw.packLabel, raw.colorName || raw.cname].filter(Boolean)
     const productName = variantParts.length > 0 ? `${baseName} (${variantParts.join(", ")})` : baseName
@@ -391,37 +419,34 @@ export function buildGstInvoiceFromOrder(
     const hsn = (raw.hsn || matched?.hsn || "").trim()
 
     const unitGross =
-      raw.grossAmount != null && Number.isFinite(Number(raw.grossAmount))
-        ? Number(raw.grossAmount)
-        : raw.regularPrice != null && Number.isFinite(Number(raw.regularPrice))
-          ? Number(raw.regularPrice)
-          : matched?.grossAmount ?? matched?.price ?? 0
+      raw.regularPrice != null && Number.isFinite(Number(raw.regularPrice)) && Number(raw.regularPrice) > 0
+        ? Number(raw.regularPrice)
+        : matchedPack?.price ?? matched?.price ?? (raw.grossAmount != null ? Number(raw.grossAmount) : 0)
 
     const unitEffective =
-      raw.effectivePrice != null && Number.isFinite(Number(raw.effectivePrice))
+      raw.effectivePrice != null && Number.isFinite(Number(raw.effectivePrice)) && Number(raw.effectivePrice) > 0
         ? Number(raw.effectivePrice)
-        : matched
-          ? matched.discountPrice != null && matched.discountPrice > 0 && matched.discountPrice < matched.price
-            ? matched.discountPrice
-            : matched.price
-          : unitGross
+        : matchedPack
+          ? matchedPack.discountPrice != null && matchedPack.discountPrice > 0 && matchedPack.discountPrice < matchedPack.price
+            ? matchedPack.discountPrice
+            : matchedPack.price
+          : matched
+            ? matched.discountPrice != null && matched.discountPrice > 0 && matched.discountPrice < matched.price
+              ? matched.discountPrice
+              : matched.price
+            : unitGross
 
-    const unitDiscount =
-      raw.discountAmount != null && Number.isFinite(Number(raw.discountAmount))
-        ? Number(raw.discountAmount)
-        : matched?.discountAmount != null
-          ? matched.discountAmount
-          : Math.max(0, unitGross - unitEffective)
+    const unitDiscount = Math.max(0, round2(unitGross - unitEffective))
 
     const grossAmount = round2(unitGross * qty)
     const discountAmount = round2(unitDiscount * qty)
     const taxableValue = round2(Math.max(0, grossAmount - discountAmount))
 
-    let igstRate = Number(raw.igstRate ?? matched?.igstRate ?? 0) || 0
+    let igstRate = Number(raw.igstRate ?? matchedPack?.igstRate ?? matched?.igstRate ?? 0) || 0
     const unitIgst =
       raw.igstAmount != null && Number.isFinite(Number(raw.igstAmount))
         ? Number(raw.igstAmount)
-        : matched?.igstAmount ?? 0
+        : matchedPack?.igstAmount ?? matched?.igstAmount ?? 0
 
     // If only an IGST amount was provided without explicit rate, infer the rate
     if (igstRate <= 0 && taxableValue > 0 && unitIgst > 0) {
@@ -471,6 +496,7 @@ export function buildGstInvoiceFromOrder(
   const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
 
   return {
+    calculationVersion: 2,
     orderId: order.orderId,
     orderNumber: order.orderNumber || "",
     orderDate: order.createdAt || new Date().toISOString(),
