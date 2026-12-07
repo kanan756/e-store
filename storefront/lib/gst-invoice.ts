@@ -302,7 +302,7 @@ export function buildGstInvoiceFromOrder(
   if (order.invoiceSnapshot && order.invoiceSnapshot.trim().startsWith("{")) {
     try {
       const parsed = JSON.parse(order.invoiceSnapshot) as GstInvoiceData
-      if (parsed && Array.isArray(parsed.items) && parsed.summary) {
+      if (parsed && parsed.calculationVersion === 2 && Array.isArray(parsed.items) && parsed.summary) {
         const normalizedItems: GstInvoiceLineItem[] = parsed.items.map((item) => {
           const qty = Math.max(1, Math.floor(Number(item.quantity) || 1))
           const grossAmount = round2(Number(item.grossAmount) || 0)
@@ -352,7 +352,6 @@ export function buildGstInvoiceFromOrder(
         const couponCode = (parsed.summary.couponCode ?? order.couponCode ?? "").trim() || undefined
         const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
 
-      if (parsed && parsed.calculationVersion === 2 && Array.isArray(parsed.items) && parsed.summary) {
         return {
           ...parsed,
           soldBy: SELLER_DETAILS,
