@@ -693,7 +693,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     })
     if (calc.grossAmount < 0) {
       setPackFormError(
-        `Gross Amount (MRP − Selling Price − IGST = ₹${calc.grossAmount.toFixed(2)}) cannot be negative.`
+        `Gross Amount (MRP − Selling Price = ₹${calc.grossAmount.toFixed(2)}) cannot be negative.`
       )
       return
     }
