@@ -65,6 +65,8 @@ export interface GstInvoiceData {
     totalCess: number
     handlingCharges: number
     walletDiscount: number
+    couponDiscountPercent?: number
+    couponCode?: string
     grandTotal: number
   }
 }
@@ -124,6 +126,9 @@ export function buildDetailedCalculationRows(invoice: GstInvoiceData): DetailedC
       ? fmt(summary.handlingCharges)
       : `Free Shipping (${fmt(0)})`
 
+  const walletDiscount = round2(Number(summary.walletDiscount) || 0)
+  const couponDiscountPercent = round2(Number(summary.couponDiscountPercent) || 0)
+
   const grandTotalExpr = `${fmt(summary.totalTaxableValue)} + ${fmt(summary.totalIgst)} + ${fmt(summary.handlingCharges)} = ${fmt(summary.grandTotal)}`
 
   return [
@@ -151,6 +156,16 @@ export function buildDetailedCalculationRows(invoice: GstInvoiceData): DetailedC
       label: "Total IGST Amount",
       expression: igstExpr,
       result: fmt(summary.totalIgst),
+    },
+    {
+      label: "CLASPO Wallet",
+      expression: fmt(walletDiscount),
+      result: fmt(walletDiscount),
+    },
+    {
+      label: "Coupon Code Discount (%)",
+      expression: formatInvoicePercent(couponDiscountPercent),
+      result: formatInvoicePercent(couponDiscountPercent),
     },
     {
       label: "Handling / Shipping Charges",
@@ -316,6 +331,11 @@ export function buildGstInvoiceFromOrder(
         const totalTaxable = round2(Math.max(0, totalGross - totalDiscount))
         const totalIgst = round2(normalizedItems.reduce((s, i) => s + i.igst, 0))
         const handlingCharges = round2(Number(parsed.summary.handlingCharges ?? order.shippingCharge) || 0)
+        const walletDiscount = round2(Number(parsed.summary.walletDiscount ?? order.discount) || 0)
+        const couponDiscountPercent = round2(
+          Number(parsed.summary.couponDiscountPercent ?? order.couponDiscountPercent) || 0
+        )
+        const couponCode = (parsed.summary.couponCode ?? order.couponCode ?? "").trim() || undefined
         const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
         return {
           ...parsed,
@@ -335,6 +355,9 @@ export function buildGstInvoiceFromOrder(
             totalSgst: 0,
             totalCess: 0,
             handlingCharges,
+            walletDiscount,
+            couponDiscountPercent,
+            ...(couponCode ? { couponCode } : {}),
             grandTotal,
           },
         }
@@ -443,6 +466,8 @@ export function buildGstInvoiceFromOrder(
   const totalCess = 0
   const handlingCharges = round2(order.shippingCharge || 0)
   const walletDiscount = round2(order.discount || 0)
+  const couponDiscountPercent = round2(Number(order.couponDiscountPercent) || 0)
+  const couponCode = (order.couponCode || "").trim() || undefined
   const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
 
   return {
@@ -471,6 +496,8 @@ export function buildGstInvoiceFromOrder(
       totalCess,
       handlingCharges,
       walletDiscount,
+      couponDiscountPercent,
+      ...(couponCode ? { couponCode } : {}),
       grandTotal,
     },
   }

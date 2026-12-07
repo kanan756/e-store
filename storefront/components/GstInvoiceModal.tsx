@@ -262,6 +262,16 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                   </div>
                   <div style={{ fontWeight: 700, marginTop: 2 }}>{fmtDate(invoice.orderDate)}</div>
                 </div>
+                {invoice.summary.couponCode && (
+                  <div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: "#6B7280", textTransform: "uppercase" }}>
+                      Coupon Code
+                    </div>
+                    <div style={{ fontWeight: 700, fontFamily: "monospace", marginTop: 2 }}>
+                      {invoice.summary.couponCode}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Billing & Shipping Addresses */}
