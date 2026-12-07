@@ -393,17 +393,6 @@ export default function CheckoutClient() {
     }
   }, [status])
 
-  // Warn user if they try to close or leave the tab while order confirmation is in progress
-  useEffect(() => {
-    if (!confirmingOrder) return
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ""
-    }
-    window.addEventListener("beforeunload", handleBeforeUnload)
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload)
-  }, [confirmingOrder])
-
   // Live Delhivery rate calculation when a valid 6-digit PIN code is present
   useEffect(() => {
     const cleanPin = form.postalCode.trim()
