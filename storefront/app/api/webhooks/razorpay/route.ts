@@ -108,6 +108,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ received: true, orderId })
     }
 
+    if (eventType === "payment.failed") {
+      const payment = event.payload?.payment?.entity
+      const notes = payment?.notes || {}
+      const reason = payment?.error_description || payment?.error_reason || "Payment failed"
+      const customerEmail = payment?.email || notes.email || ""
+      if (customerEmail) {
+        await logUserActivity(
+          notes.userId || customerEmail,
+          "PAYMENT_FAILED",
+          `Razorpay payment failed (${payment?.id || "N/A"}): ${reason}`
+        ).catch(() => {})
+      }
+      return NextResponse.json({ received: true, status: "payment_failed_logged" })
+    }
+
     return NextResponse.json({ received: true })
   } catch (err: any) {
     console.error("Razorpay webhook processing error:", err)

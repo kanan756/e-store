@@ -151,9 +151,15 @@ export default function CheckoutClient() {
 
   const [form, setForm] = useState<FormData>(EMPTY_FORM)
   const [loading, setLoading] = useState(false)
+  const [confirmingOrder, setConfirmingOrder] = useState(false)
   const isSubmitting = useRef(false)
   const phoneEditedRef = useRef(false)
   const [error, setError] = useState("")
+  const [paymentNotice, setPaymentNotice] = useState<{
+    type: "cancelled" | "failed"
+    title: string
+    message: string
+  } | null>(null)
   const [phoneTouched, setPhoneTouched] = useState(false)
   const [gstTouched, setGstTouched] = useState(false)
   const [saveInfo, setSaveInfo] = useState(false)
@@ -387,6 +393,17 @@ export default function CheckoutClient() {
     }
   }, [status])
 
+  // Warn user if they try to close or leave the tab while order confirmation is in progress
+  useEffect(() => {
+    if (!confirmingOrder) return
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ""
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload)
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload)
+  }, [confirmingOrder])
+
   // Live Delhivery rate calculation when a valid 6-digit PIN code is present
   useEffect(() => {
     const cleanPin = form.postalCode.trim()
@@ -496,6 +513,7 @@ export default function CheckoutClient() {
       isSubmitting.current = true
       setLoading(true)
       setError("")
+      setPaymentNotice(null)
 
       try {
         const parsed = checkoutSchema.safeParse(form)
@@ -580,9 +598,11 @@ export default function CheckoutClient() {
         if (!res.ok) throw new Error(data.error || "Failed to initialize checkout")
 
         if (data.paidByWallet) {
+          setConfirmingOrder(true)
           if (data.invoiceToken) {
             sessionStorage.setItem("invoice_token", data.invoiceToken)
           }
+          await new Promise((resolve) => setTimeout(resolve, 1800))
           if (isDirectMode) {
             try {
               sessionStorage.removeItem("claspo_direct_checkout")
@@ -618,16 +638,20 @@ export default function CheckoutClient() {
           handler: async function (response: RazorpayResponse) {
             try {
               setLoading(true)
-              const verifyRes = await fetch("/api/razorpay/verify-payment", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  razorpay_order_id: response.razorpay_order_id,
-                  razorpay_payment_id: response.razorpay_payment_id,
-                  razorpay_signature: response.razorpay_signature,
-                  orderDetails: data.orderDetails,
+              setConfirmingOrder(true)
+              const [verifyRes] = await Promise.all([
+                fetch("/api/razorpay/verify-payment", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    razorpay_order_id: response.razorpay_order_id,
+                    razorpay_payment_id: response.razorpay_payment_id,
+                    razorpay_signature: response.razorpay_signature,
+                    orderDetails: data.orderDetails,
+                  }),
                 }),
-              })
+                new Promise((resolve) => setTimeout(resolve, 1800)),
+              ])
 
               const verifyData = await verifyRes.json()
               if (!verifyRes.ok || !verifyData.success) {
@@ -647,6 +671,7 @@ export default function CheckoutClient() {
                 window.location.href = `/order-confirmed?payment_id=${response.razorpay_payment_id}`
               }
             } catch (vErr: any) {
+              setConfirmingOrder(false)
               setError(vErr.message || "Payment verification failed.")
               setLoading(false)
               isSubmitting.current = false
@@ -656,13 +681,41 @@ export default function CheckoutClient() {
             ondismiss: function () {
               setLoading(false)
               isSubmitting.current = false
+              setPaymentNotice({
+                type: "cancelled",
+                title: "Payment Cancelled",
+                message:
+                  "You closed the payment window before completing payment. No amount was deducted, and your cart & delivery details are saved so you can retry whenever you're ready.",
+              })
+              fetch("/api/activity", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  activityType: "PAYMENT_CANCELLED",
+                  description: `Customer cancelled Razorpay checkout for order ${data.orderId}`,
+                }),
+              }).catch(() => {})
             },
           },
         }
 
         const rzp = new window.Razorpay(options)
         rzp.on("payment.failed", function (failResp: any) {
-          setError(failResp?.error?.description || "Payment failed. Please try another payment method.")
+          const reason = failResp?.error?.description || "Payment failed. Please try another payment method."
+          setError(reason)
+          setPaymentNotice({
+            type: "failed",
+            title: "Payment Not Completed",
+            message: `${reason} No order was placed and no stock or wallet balance was deducted. Please retry with UPI, card, or another method.`,
+          })
+          fetch("/api/activity", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              activityType: "PAYMENT_FAILED",
+              description: `Razorpay payment failed (${data.orderId}): ${reason}`,
+            }),
+          }).catch(() => {})
           setLoading(false)
           isSubmitting.current = false
         })
@@ -675,6 +728,96 @@ export default function CheckoutClient() {
     },
     [items, form, clearCart, saveInfo, syncing, hasUnavailableItems, priceChangeConfirmed, payableTotal, useWallet, cleanWalletApplied, syncActiveCheckout, shippingCharge, shippingLoading, shippingError, isDirectMode, savedInfoStorageKey]
   )
+
+  if (confirmingOrder) {
+    return (
+      <div
+        className="checkout-page"
+        style={{
+          minHeight: "82vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "40px 20px",
+          background: "#FAFAFA",
+        }}
+      >
+        <div
+          style={{
+            maxWidth: 520,
+            width: "100%",
+            background: "#FFFFFF",
+            borderRadius: 20,
+            border: "1px solid #E5E7EB",
+            boxShadow: "0 14px 40px rgba(0, 0, 0, 0.06)",
+            padding: "40px 32px",
+            textAlign: "center",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}>
+            <ClaspoLoader size={190} />
+          </div>
+
+          <div
+            style={{
+              display: "inline-block",
+              background: "#FFF5EE",
+              color: "#F36B12",
+              border: "1px solid #FED7AA",
+              fontSize: 11.5,
+              fontWeight: 800,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              padding: "5px 14px",
+              borderRadius: 9999,
+              marginBottom: 14,
+            }}
+          >
+            Payment Received • Finalizing Order
+          </div>
+
+          <h1
+            style={{
+              fontSize: 24,
+              fontWeight: 900,
+              color: "#17191C",
+              margin: "0 0 12px",
+              letterSpacing: "-0.02em",
+            }}
+          >
+            Please Do Not Leave This Page
+          </h1>
+
+          <p
+            style={{
+              fontSize: 14.5,
+              color: "#4B5563",
+              lineHeight: 1.65,
+              margin: "0 0 22px",
+            }}
+          >
+            Thank you for shopping with <strong>CLASPO</strong>! We are securely verifying your payment,
+            confirming your order, and preparing your GST tax invoice. Please do not close, refresh, or
+            navigate away from this window.
+          </p>
+
+          <div
+            style={{
+              background: "#FFF9F5",
+              border: "1px solid #FED7AA",
+              borderRadius: 10,
+              padding: "12px 16px",
+              fontSize: 13,
+              fontWeight: 600,
+              color: "#C2410C",
+            }}
+          >
+            Redirecting you to your order confirmation &amp; invoice shortly…
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   if (status === "loading" || !modeReady) {
     return <ClaspoLoader fullScreen message="Loading checkout…" />
@@ -710,6 +853,50 @@ export default function CheckoutClient() {
           <div className="lbl" style={{ marginBottom: 16 }}>SECURE CHECKOUT</div>
           <h1 className="D3">Complete Your Order</h1>
         </div>
+
+        {paymentNotice && (
+          <div
+            role="status"
+            style={{
+              marginBottom: 24,
+              padding: "16px 20px",
+              borderRadius: 12,
+              background: paymentNotice.type === "cancelled" ? "#FFF7ED" : "#FEF2F2",
+              border: `1.5px solid ${paymentNotice.type === "cancelled" ? "#FDBA74" : "#FCA5A5"}`,
+              color: paymentNotice.type === "cancelled" ? "#9A3412" : "#991B1B",
+              display: "flex",
+              alignItems: "flex-start",
+              justifyContent: "space-between",
+              gap: 12,
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 800, fontSize: 14.5, marginBottom: 4 }}>
+                {paymentNotice.title}
+              </div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.55 }}>
+                {paymentNotice.message}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPaymentNotice(null)}
+              aria-label="Dismiss notice"
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "inherit",
+                fontSize: 18,
+                fontWeight: 700,
+                cursor: "pointer",
+                lineHeight: 1,
+                padding: "2px 6px",
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {priceChanges.length > 0 && !priceChangeConfirmed && (
           <div
