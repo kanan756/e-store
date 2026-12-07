@@ -17,6 +17,7 @@ import {
 } from "@/lib/sheets"
 import { getEffectivePricing } from "@/lib/pricing"
 import { generateInvoiceToken } from "@/lib/invoice-token"
+import { isValidGstin, sanitizeGstin } from "@/lib/gst-invoice"
 import { CHECKOUT_PHONE_REGEX } from "@/lib/sanitize"
 
 export async function POST(request: Request) {
@@ -81,6 +82,7 @@ export async function POST(request: Request) {
       email,
       phoneNumber,
       shippingAddress,
+      customerGstin: rawCustomerGstin,
       deliveryPincode,
       subtotal,
       shippingCharge,
@@ -97,6 +99,14 @@ export async function POST(request: Request) {
     if (!CHECKOUT_PHONE_REGEX.test(cleanPhoneNumber)) {
       return NextResponse.json(
         { error: "Please enter a valid 10-digit phone number." },
+        { status: 400 }
+      )
+    }
+
+    const customerGstin = sanitizeGstin(rawCustomerGstin)
+    if (customerGstin && !isValidGstin(customerGstin)) {
+      return NextResponse.json(
+        { error: "Please enter a valid 15-character GSTIN (e.g. 24ABCDE1234F1Z5)." },
         { status: 400 }
       )
     }
@@ -203,6 +213,7 @@ export async function POST(request: Request) {
       email: email || authSession.user.email,
       phoneNumber: phoneNumber || "",
       shippingAddress: shippingAddress || "",
+      customerGstin,
       items: structuredItems.length > 0 ? JSON.stringify(structuredItems) : (productSummary || "Razorpay Order"),
       product: productSummary || "Razorpay Order",
       subtotal: Number(subtotal) || 0,

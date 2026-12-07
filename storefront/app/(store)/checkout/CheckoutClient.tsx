@@ -21,6 +21,7 @@ import { z } from "zod"
 import { useCart, type CartItem, type CartPriceChange } from "@/context/cart-context"
 import { formatPrice } from "@/lib/format"
 import { CHECKOUT_PHONE_REGEX, sanitizePhoneDigits } from "@/lib/sanitize"
+import { isValidGstin, sanitizeGstin } from "@/lib/gst-invoice"
 import Script from "next/script"
 import BackButton from "@/components/BackButton"
 import ClaspoLoader from "@/components/ClaspoLoader"
@@ -96,6 +97,7 @@ interface FormData {
   city: string
   province: string
   postalCode: string
+  gstNumber: string
 }
 
 const checkoutSchema = z.object({
@@ -110,11 +112,18 @@ const checkoutSchema = z.object({
   city: z.string().trim().min(2, "City is required.").max(100),
   province: z.string().trim().min(2, "State is required.").max(100),
   postalCode: z.string().trim().regex(/^[1-9][0-9]{5}$/, "Enter a valid 6-digit delivery PIN code."),
+  gstNumber: z
+    .string()
+    .transform((v) => sanitizeGstin(v))
+    .refine((v) => isValidGstin(v), {
+      message: "Please enter a valid 15-character GSTIN (e.g. 24ABCDE1234F1Z5).",
+    }),
 })
 
 const EMPTY_FORM: FormData = {
   firstName: "", lastName: "", email: "", phone: "",
   address1: "", city: "", province: "", postalCode: "",
+  gstNumber: "",
 }
 
 export default function CheckoutClient() {
@@ -146,7 +155,14 @@ export default function CheckoutClient() {
   const phoneEditedRef = useRef(false)
   const [error, setError] = useState("")
   const [phoneTouched, setPhoneTouched] = useState(false)
+  const [gstTouched, setGstTouched] = useState(false)
   const [saveInfo, setSaveInfo] = useState(false)
+
+  const sanitizedGst = sanitizeGstin(form.gstNumber)
+  const gstError =
+    gstTouched && sanitizedGst && !isValidGstin(sanitizedGst)
+      ? "Please enter a valid 15-character GSTIN (e.g. 24ABCDE1234F1Z5)."
+      : undefined
 
   // Delhivery Shipping Calculation State
   const [shippingCharge, setShippingCharge] = useState<number | null>(null)
@@ -485,6 +501,7 @@ export default function CheckoutClient() {
         const parsed = checkoutSchema.safeParse(form)
         if (!parsed.success) {
           setPhoneTouched(true)
+          setGstTouched(true)
           setError(parsed.error.issues[0]?.message ?? "Please check your details.")
           setLoading(false)
           isSubmitting.current = false
@@ -538,6 +555,7 @@ export default function CheckoutClient() {
             email: details.email,
             deliveryPincode: details.postalCode,
             shippingAddress: fullShippingAddress,
+            customerGstin: details.gstNumber || undefined,
             phoneNumber: details.phone,
             expectedTotal,
             // Send product IDs/handles + quantities so the server resolves
@@ -791,10 +809,22 @@ export default function CheckoutClient() {
                 <Field label="Address" placeholder="123 Street Name, Area" value={form.address1} onChange={set("address1")} required maxLength={200} />
               </div>
 
-              <div className="fields-3col" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 18, marginBottom: 24 }}>
+              <div className="fields-3col" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 18, marginBottom: 18 }}>
                 <Field label="City" placeholder="New York" value={form.city} onChange={set("city")} required maxLength={100} />
                 <Field label="State / Province" placeholder="NY" value={form.province} onChange={set("province")} required maxLength={100} />
                 <Field label="Postal Code" placeholder="10001" value={form.postalCode} onChange={set("postalCode")} required maxLength={10} />
+              </div>
+
+              <div style={{ marginBottom: 24 }}>
+                <Field
+                  label="GST Number (Optional)"
+                  placeholder="Enter GST Number"
+                  value={form.gstNumber}
+                  onChange={(e) => setForm((prev) => ({ ...prev, gstNumber: e.target.value.toUpperCase() }))}
+                  onBlur={() => setGstTouched(true)}
+                  error={gstError}
+                  maxLength={15}
+                />
               </div>
 
               <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", marginBottom: 32 }}>

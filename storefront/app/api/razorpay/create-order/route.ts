@@ -20,12 +20,14 @@ import {
   logUserActivity,
 } from "@/lib/sheets"
 import { generateInvoiceToken } from "@/lib/invoice-token"
+import { isValidGstin, sanitizeGstin } from "@/lib/gst-invoice"
 
 const razorpayOrderSchema = z.object({
   customerName: z.string().min(1).transform(stripEmoji),
   email: z.string().email(),
   deliveryPincode: z.string().trim().min(6).max(6),
   shippingAddress: z.string().optional(),
+  customerGstin: z.string().optional(),
   phoneNumber: z
     .string()
     .trim()
@@ -94,6 +96,7 @@ export async function POST(request: Request) {
       customerName,
       deliveryPincode,
       shippingAddress,
+      customerGstin: rawCustomerGstin,
       phoneNumber,
       items,
       expectedTotal,
@@ -101,6 +104,14 @@ export async function POST(request: Request) {
       useWallet,
       walletAmountRequested,
     } = parsed.data
+
+    const customerGstin = sanitizeGstin(rawCustomerGstin)
+    if (customerGstin && !isValidGstin(customerGstin)) {
+      return NextResponse.json(
+        { error: "Please enter a valid 15-character GSTIN (e.g. 24ABCDE1234F1Z5)." },
+        { status: 400 }
+      )
+    }
 
     if (checkoutSource === "direct" && items.length !== 1) {
       return NextResponse.json(
@@ -402,6 +413,7 @@ export async function POST(request: Request) {
         email: verifiedEmail,
         phoneNumber: phoneNumber || "",
         shippingAddress: shippingAddress || "",
+        customerGstin,
         items: JSON.stringify(structuredItems),
         product: productSummaryParts.join(", ").substring(0, 500),
         subtotal: serverAmount,
@@ -470,6 +482,7 @@ export async function POST(request: Request) {
         subtotal: serverAmount.toString(),
         shippingCharge: shippingAmount.toString(),
         walletApplied: walletApplied.toString(),
+        ...(customerGstin ? { customerGstin } : {}),
       },
     })
 
@@ -489,6 +502,7 @@ export async function POST(request: Request) {
         email: verifiedEmail,
         phoneNumber: phoneNumber || "",
         shippingAddress: shippingAddress || "",
+        customerGstin,
         deliveryPincode,
         subtotal: serverAmount,
         shippingCharge: shippingAmount,

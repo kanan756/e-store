@@ -180,6 +180,7 @@ export const REQUIRED_SHEETS = {
     "invoiceDate",
     "billingAddress",
     "invoiceSnapshot",
+    "customerGstin",
   ],
   ShipmentEvents: [
     "eventId",
@@ -450,6 +451,7 @@ export interface Order {
   invoiceDate?: string
   billingAddress?: string
   invoiceSnapshot?: string
+  customerGstin?: string
 }
 
 export interface ShipmentEventRecord {
@@ -1499,6 +1501,7 @@ export async function appendOrder(orderData: {
   invoiceDate?: string
   billingAddress?: string
   invoiceSnapshot?: string
+  customerGstin?: string
 }): Promise<string> {
   const orderId = orderData.orderId || `ORD-${Date.now()}`
   const orderNumber = orderData.orderNumber || `CLS-${Date.now().toString().slice(-6)}`
@@ -1569,6 +1572,7 @@ export async function appendOrder(orderData: {
             createdAt: now,
             updatedAt: now,
             deliveryPincode: orderData.deliveryPincode || "",
+            customerGstin: orderData.customerGstin || "",
           },
           catalogProducts,
           resolvedInvoiceNumber,
@@ -1625,7 +1629,7 @@ export async function appendOrder(orderData: {
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: "Orders!A:AZ",
+    range: "Orders!A:BA",
     valueInputOption: "RAW",
     requestBody: {
       values: [
@@ -1682,6 +1686,7 @@ export async function appendOrder(orderData: {
           resolvedInvoiceDate,
           resolvedBillingAddress,
           resolvedInvoiceSnapshot,
+          orderData.customerGstin || "",
         ],
       ],
     },
@@ -1775,6 +1780,7 @@ function mapOrderRow(r: any[], rowIndex: number): Order {
     invoiceDate: r[49] ?? "",
     billingAddress: r[50] ?? "",
     invoiceSnapshot: r[51] ?? "",
+    customerGstin: r[52] ?? "",
   }
 }
 
@@ -1792,7 +1798,7 @@ export const getOrdersByEmail = withTTL(async (email: string): Promise<Order[]> 
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:AZ",
+      range: "Orders!A2:BA",
     })
 
     const rows = res.data.values ?? []
@@ -1818,7 +1824,7 @@ export const getOrdersByUserId = withTTL(async (userId: string): Promise<Order[]
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:AZ",
+      range: "Orders!A2:BA",
     })
 
     const rows = res.data.values ?? []
@@ -1844,7 +1850,7 @@ export const getAllOrders = withTTL(async (): Promise<Order[]> => {
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:AZ",
+      range: "Orders!A2:BA",
     })
 
     const rows = res.data.values ?? []

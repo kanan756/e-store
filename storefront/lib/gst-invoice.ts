@@ -26,6 +26,17 @@ export interface GstInvoiceLineItem {
   total: number
 }
 
+export const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/
+
+export function sanitizeGstin(raw?: string | null): string {
+  return String(raw || "").trim().toUpperCase()
+}
+
+export function isValidGstin(gstin: string): boolean {
+  if (!gstin) return true
+  return GSTIN_REGEX.test(gstin)
+}
+
 export interface GstInvoiceData {
   orderId: string
   orderNumber: string
@@ -36,6 +47,7 @@ export interface GstInvoiceData {
   customerName: string
   email: string
   phoneNumber: string
+  customerGstin?: string
   billingAddress: string
   shippingAddress: string
   isIntraState: boolean
@@ -164,6 +176,7 @@ export function buildGstInvoiceFromOrder(
       if (parsed && Array.isArray(parsed.items) && parsed.summary) {
         return {
           ...parsed,
+          customerGstin: parsed.customerGstin || (order.customerGstin ? sanitizeGstin(order.customerGstin) : undefined),
           invoiceNumber: order.invoiceNumber || overrideInvoiceNumber || parsed.invoiceNumber,
           invoiceDate: order.invoiceDate || overrideInvoiceDate || parsed.invoiceDate,
         }
@@ -291,6 +304,7 @@ export function buildGstInvoiceFromOrder(
     customerName: order.customerName || "Customer",
     email: order.email || "",
     phoneNumber: order.phoneNumber || "",
+    customerGstin: sanitizeGstin(order.customerGstin) || undefined,
     billingAddress,
     shippingAddress,
     isIntraState: intraState,

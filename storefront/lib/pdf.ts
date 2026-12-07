@@ -96,20 +96,25 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
       // Billing & Shipping Addresses
       const addrTop = 142;
       const boxW = 255;
-      doc.rect(36, addrTop, boxW, 74).fillAndStroke("#FFFFFF", BORDER);
-      doc.rect(304, addrTop, boxW, 74).fillAndStroke("#FFFFFF", BORDER);
+      const addrBoxH = invoice.customerGstin ? 84 : 74;
+      doc.rect(36, addrTop, boxW, addrBoxH).fillAndStroke("#FFFFFF", BORDER);
+      doc.rect(304, addrTop, boxW, addrBoxH).fillAndStroke("#FFFFFF", BORDER);
 
       doc.fillColor(PRIMARY).font("Helvetica-Bold").fontSize(8).text("BILLING ADDRESS", 44, addrTop + 8);
       doc.fillColor(DARK).font("Helvetica-Bold").fontSize(9.5).text(invoice.customerName, 44, addrTop + 20, { width: boxW - 16 });
       doc.fillColor(MUTED).font("Helvetica").fontSize(8)
-        .text(invoice.billingAddress || invoice.shippingAddress || "—", 44, doc.y + 2, { width: boxW - 16, height: 30 })
-        .text(`${invoice.email}${invoice.phoneNumber ? `  |  ${invoice.phoneNumber}` : ""}`, 44, addrTop + 59, { width: boxW - 16 });
+        .text(invoice.billingAddress || invoice.shippingAddress || "—", 44, doc.y + 2, { width: boxW - 16, height: 28 })
+        .text(`${invoice.email}${invoice.phoneNumber ? `  |  ${invoice.phoneNumber}` : ""}`, 44, addrTop + 58, { width: boxW - 16 });
+      if (invoice.customerGstin) {
+        doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8)
+          .text(`Customer GSTIN: ${invoice.customerGstin}`, 44, addrTop + 70, { width: boxW - 16 });
+      }
 
       doc.fillColor(PRIMARY).font("Helvetica-Bold").fontSize(8).text("SHIPPING ADDRESS", 312, addrTop + 8);
       doc.fillColor(DARK).font("Helvetica-Bold").fontSize(9.5).text(invoice.customerName, 312, addrTop + 20, { width: boxW - 16 });
       doc.fillColor(MUTED).font("Helvetica").fontSize(8)
-        .text(invoice.shippingAddress || invoice.billingAddress || "—", 312, doc.y + 2, { width: boxW - 16, height: 30 })
-        .text(`${invoice.email}${invoice.phoneNumber ? `  |  ${invoice.phoneNumber}` : ""}`, 312, addrTop + 59, { width: boxW - 16 });
+        .text(invoice.shippingAddress || invoice.billingAddress || "—", 312, doc.y + 2, { width: boxW - 16, height: 28 })
+        .text(`${invoice.email}${invoice.phoneNumber ? `  |  ${invoice.phoneNumber}` : ""}`, 312, addrTop + 58, { width: boxW - 16 });
 
       // Product Table Header (A4 usable width: 523pt from x=36 to x=559)
       const cols = [
@@ -124,7 +129,7 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
         { label: "TOTAL", x: 506, w: 51, align: "right" as const },
       ];
 
-      let y = 230;
+      let y = addrTop + addrBoxH + 14;
       const drawTableHeader = (topY: number) => {
         doc.rect(36, topY, 523, 22).fill(PRIMARY);
         doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(7.2);

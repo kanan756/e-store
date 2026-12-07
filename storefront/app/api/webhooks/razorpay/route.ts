@@ -64,6 +64,7 @@ export async function POST(request: Request) {
         email: customerEmail,
         phoneNumber: payment.contact || notes.phoneNumber || "",
         shippingAddress: notes.shippingAddress || "",
+        customerGstin: notes.customerGstin || "",
         items: notes.productSummary || "Razorpay Order",
         product: notes.productSummary || "Razorpay Order",
         subtotal: notes.subtotal ? Number(notes.subtotal) : amount,

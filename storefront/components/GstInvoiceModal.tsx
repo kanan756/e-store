@@ -283,6 +283,11 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                     {invoice.email}
                     {invoice.phoneNumber ? ` • ${invoice.phoneNumber}` : ""}
                   </div>
+                  {invoice.customerGstin && (
+                    <div style={{ fontSize: 12, fontWeight: 700, color: "#17191C", marginTop: 4 }}>
+                      Customer GSTIN: <span style={{ fontFamily: "monospace" }}>{invoice.customerGstin}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div style={{ padding: "12px 14px", border: "1px solid #E5E7EB", borderRadius: 10 }}>
