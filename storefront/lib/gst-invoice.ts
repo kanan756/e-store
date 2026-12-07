@@ -40,6 +40,7 @@ export function isValidGstin(gstin: string): boolean {
 }
 
 export interface GstInvoiceData {
+  calculationVersion?: number
   orderId: string
   orderNumber: string
   orderDate: string
@@ -223,6 +224,7 @@ interface RawOrderItem {
   hsn?: string
   colorName?: string
   cname?: string
+  packId?: string
   packLabel?: string
   packQuantity?: number
   quantity?: number
@@ -269,74 +271,17 @@ export function buildGstInvoiceFromOrder(
   overrideInvoiceNumber?: string,
   overrideInvoiceDate?: string
 ): GstInvoiceData {
-  // Return frozen snapshot if already persisted on the order, normalizing to IGST-only fields
+  // Return frozen snapshot only if it was generated with the current v2 IGST-only forward-pricing formula
   if (order.invoiceSnapshot && order.invoiceSnapshot.trim().startsWith("{")) {
     try {
       const parsed = JSON.parse(order.invoiceSnapshot) as GstInvoiceData
-      if (parsed && Array.isArray(parsed.items) && parsed.summary) {
-        const normalizedItems: GstInvoiceLineItem[] = parsed.items.map((item) => {
-          const qty = Math.max(1, Math.floor(Number(item.quantity) || 1))
-          const grossAmount = round2(Number(item.grossAmount) || 0)
-          const discountAmount = round2(Number(item.discountAmount) || 0)
-          const taxableValue = round2(Math.max(0, grossAmount - discountAmount))
-          const unitPrice = item.unitPrice != null && Number.isFinite(Number(item.unitPrice))
-            ? round2(Number(item.unitPrice))
-            : round2(grossAmount / qty)
-          const unitDiscount = item.unitDiscount != null && Number.isFinite(Number(item.unitDiscount))
-            ? round2(Number(item.unitDiscount))
-            : round2(discountAmount / qty)
-          const existingTaxSum = round2((Number(item.igst) || 0) + (Number(item.cgst) || 0) + (Number(item.sgst) || 0))
-          const igstRate = Number(item.igstRate) > 0
-            ? Number(item.igstRate)
-            : taxableValue > 0 && existingTaxSum > 0
-              ? round2((existingTaxSum * 100) / taxableValue)
-              : 0
-          const igst = igstRate > 0 ? round2((taxableValue * igstRate) / 100) : existingTaxSum
-          const total = round2(taxableValue + igst)
-          return {
-            ...item,
-            quantity: qty,
-            unitPrice,
-            unitDiscount,
-            grossAmount,
-            discountAmount,
-            taxableValue,
-            igstRate,
-            igst,
-            cgst: 0,
-            sgst: 0,
-            cessRate: 0,
-            cess: 0,
-            total,
-          }
-        })
-        const totalQuantity = normalizedItems.reduce((s, i) => s + i.quantity, 0)
-        const totalGross = round2(normalizedItems.reduce((s, i) => s + i.grossAmount, 0))
-        const totalDiscount = round2(normalizedItems.reduce((s, i) => s + i.discountAmount, 0))
-        const totalTaxable = round2(Math.max(0, totalGross - totalDiscount))
-        const totalIgst = round2(normalizedItems.reduce((s, i) => s + i.igst, 0))
-        const handlingCharges = round2(Number(parsed.summary.handlingCharges ?? order.shippingCharge) || 0)
-        const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
+      if (parsed && parsed.calculationVersion === 2 && Array.isArray(parsed.items) && parsed.summary) {
         return {
           ...parsed,
           isIntraState: false,
           customerGstin: parsed.customerGstin || (order.customerGstin ? sanitizeGstin(order.customerGstin) : undefined),
           invoiceNumber: order.invoiceNumber || overrideInvoiceNumber || parsed.invoiceNumber,
           invoiceDate: order.invoiceDate || overrideInvoiceDate || parsed.invoiceDate,
-          items: normalizedItems,
-          summary: {
-            ...parsed.summary,
-            totalQuantity,
-            grossAmount: totalGross,
-            totalDiscountAmount: totalDiscount,
-            totalTaxableValue: totalTaxable,
-            totalIgst,
-            totalCgst: 0,
-            totalSgst: 0,
-            totalCess: 0,
-            handlingCharges,
-            grandTotal,
-          },
         }
       }
     } catch {
@@ -358,6 +303,12 @@ export function buildGstInvoiceFromOrder(
         ? catalogProducts.find((p) => p.name.trim().toLowerCase() === raw.name!.trim().toLowerCase())
         : undefined)
 
+    const matchedPack =
+      matched && Array.isArray(matched.packOptions) && matched.packOptions.length > 0 && (raw.packId || raw.packQuantity)
+        ? matched.packOptions.find((p) => p.id === raw.packId) ??
+          matched.packOptions.find((p) => p.quantity === raw.packQuantity)
+        : undefined
+
     const baseName = raw.name || matched?.name || "Product"
     const variantParts = [raw.packLabel, raw.colorName || raw.cname].filter(Boolean)
     const productName = variantParts.length > 0 ? `${baseName} (${variantParts.join(", ")})` : baseName
@@ -368,37 +319,34 @@ export function buildGstInvoiceFromOrder(
     const hsn = (raw.hsn || matched?.hsn || "").trim()
 
     const unitGross =
-      raw.grossAmount != null && Number.isFinite(Number(raw.grossAmount))
-        ? Number(raw.grossAmount)
-        : raw.regularPrice != null && Number.isFinite(Number(raw.regularPrice))
-          ? Number(raw.regularPrice)
-          : matched?.grossAmount ?? matched?.price ?? 0
+      raw.regularPrice != null && Number.isFinite(Number(raw.regularPrice)) && Number(raw.regularPrice) > 0
+        ? Number(raw.regularPrice)
+        : matchedPack?.price ?? matched?.price ?? (raw.grossAmount != null ? Number(raw.grossAmount) : 0)
 
     const unitEffective =
-      raw.effectivePrice != null && Number.isFinite(Number(raw.effectivePrice))
+      raw.effectivePrice != null && Number.isFinite(Number(raw.effectivePrice)) && Number(raw.effectivePrice) > 0
         ? Number(raw.effectivePrice)
-        : matched
-          ? matched.discountPrice != null && matched.discountPrice > 0 && matched.discountPrice < matched.price
-            ? matched.discountPrice
-            : matched.price
-          : unitGross
+        : matchedPack
+          ? matchedPack.discountPrice != null && matchedPack.discountPrice > 0 && matchedPack.discountPrice < matchedPack.price
+            ? matchedPack.discountPrice
+            : matchedPack.price
+          : matched
+            ? matched.discountPrice != null && matched.discountPrice > 0 && matched.discountPrice < matched.price
+              ? matched.discountPrice
+              : matched.price
+            : unitGross
 
-    const unitDiscount =
-      raw.discountAmount != null && Number.isFinite(Number(raw.discountAmount))
-        ? Number(raw.discountAmount)
-        : matched?.discountAmount != null
-          ? matched.discountAmount
-          : Math.max(0, unitGross - unitEffective)
+    const unitDiscount = Math.max(0, round2(unitGross - unitEffective))
 
     const grossAmount = round2(unitGross * qty)
     const discountAmount = round2(unitDiscount * qty)
     const taxableValue = round2(Math.max(0, grossAmount - discountAmount))
 
-    let igstRate = Number(raw.igstRate ?? matched?.igstRate ?? 0) || 0
+    let igstRate = Number(raw.igstRate ?? matchedPack?.igstRate ?? matched?.igstRate ?? 0) || 0
     const unitIgst =
       raw.igstAmount != null && Number.isFinite(Number(raw.igstAmount))
         ? Number(raw.igstAmount)
-        : matched?.igstAmount ?? 0
+        : matchedPack?.igstAmount ?? matched?.igstAmount ?? 0
 
     // If only an IGST amount was provided without explicit rate, infer the rate
     if (igstRate <= 0 && taxableValue > 0 && unitIgst > 0) {
@@ -446,6 +394,7 @@ export function buildGstInvoiceFromOrder(
   const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
 
   return {
+    calculationVersion: 2,
     orderId: order.orderId,
     orderNumber: order.orderNumber || "",
     orderDate: order.createdAt || new Date().toISOString(),
