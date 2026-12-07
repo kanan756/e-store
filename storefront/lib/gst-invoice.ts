@@ -14,6 +14,8 @@ export interface GstInvoiceLineItem {
   description: string
   hsn: string
   quantity: number
+  unitPrice: number
+  unitDiscount: number
   grossAmount: number
   discountAmount: number
   taxableValue: number
@@ -53,6 +55,7 @@ export interface GstInvoiceData {
   isIntraState: boolean
   items: GstInvoiceLineItem[]
   summary: {
+    totalQuantity: number
     grossAmount: number
     totalDiscountAmount: number
     totalTaxableValue: number
@@ -64,6 +67,103 @@ export interface GstInvoiceData {
     walletDiscount: number
     grandTotal: number
   }
+}
+
+export function formatInvoiceCurrency(n: number): string {
+  const val = Number.isFinite(n) ? n : 0
+  return `Rs. ${val.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}/-`
+}
+
+export function formatInvoicePercent(rate: number): string {
+  const r = Number.isFinite(rate) ? rate : 0
+  return Number.isInteger(r) ? `${r}%` : `${r.toFixed(2)}%`
+}
+
+export interface DetailedCalculationRow {
+  label: string
+  expression: string
+  result: string
+  highlight?: boolean
+}
+
+export function buildDetailedCalculationRows(invoice: GstInvoiceData): DetailedCalculationRow[] {
+  const { items, summary } = invoice
+  const fmt = formatInvoiceCurrency
+  const totalQty = summary.totalQuantity ?? items.reduce((s, i) => s + i.quantity, 0)
+
+  const qtyExpr =
+    items.length > 1
+      ? `${items.map((i) => i.quantity).join(" + ")} = ${totalQty}`
+      : String(totalQty)
+
+  const grossParts = items.map((i) => {
+    const unit = i.unitPrice ?? (i.quantity > 0 ? round2(i.grossAmount / i.quantity) : i.grossAmount)
+    return `${fmt(unit)} × ${i.quantity}`
+  })
+  const grossExpr = `${grossParts.join(" + ")} = ${fmt(summary.grossAmount)}`
+
+  const discParts = items.map((i) => fmt(i.discountAmount))
+  const discExpr =
+    items.length > 1
+      ? `${discParts.join(" + ")} = ${fmt(summary.totalDiscountAmount)}`
+      : fmt(summary.totalDiscountAmount)
+
+  const taxableExpr = `${fmt(summary.grossAmount)} - ${fmt(summary.totalDiscountAmount)} = ${fmt(summary.totalTaxableValue)}`
+
+  const igstParts = items.map((i) => fmt(i.igst))
+  const igstExpr =
+    items.length > 1
+      ? `${igstParts.join(" + ")} = ${fmt(summary.totalIgst)}`
+      : fmt(summary.totalIgst)
+
+  const handlingText =
+    summary.handlingCharges > 0
+      ? fmt(summary.handlingCharges)
+      : `Free Shipping (${fmt(0)})`
+
+  const grandTotalExpr = `${fmt(summary.totalTaxableValue)} + ${fmt(summary.totalIgst)} + ${fmt(summary.handlingCharges)} = ${fmt(summary.grandTotal)}`
+
+  return [
+    {
+      label: "Total Product Quantity",
+      expression: qtyExpr,
+      result: String(totalQty),
+    },
+    {
+      label: "Gross Amount",
+      expression: grossExpr,
+      result: fmt(summary.grossAmount),
+    },
+    {
+      label: "Total Discount Amount",
+      expression: discExpr,
+      result: fmt(summary.totalDiscountAmount),
+    },
+    {
+      label: "Total Taxable Amount",
+      expression: taxableExpr,
+      result: fmt(summary.totalTaxableValue),
+    },
+    {
+      label: "Total IGST Amount",
+      expression: igstExpr,
+      result: fmt(summary.totalIgst),
+    },
+    {
+      label: "Handling / Shipping Charges",
+      expression: handlingText,
+      result: handlingText,
+    },
+    {
+      label: "Grand Total",
+      expression: grandTotalExpr,
+      result: fmt(summary.grandTotal),
+      highlight: true,
+    },
+  ]
 }
 
 function round2(n: number): number {
@@ -169,16 +269,74 @@ export function buildGstInvoiceFromOrder(
   overrideInvoiceNumber?: string,
   overrideInvoiceDate?: string
 ): GstInvoiceData {
-  // Return frozen snapshot if already persisted on the order
+  // Return frozen snapshot if already persisted on the order, normalizing to IGST-only fields
   if (order.invoiceSnapshot && order.invoiceSnapshot.trim().startsWith("{")) {
     try {
       const parsed = JSON.parse(order.invoiceSnapshot) as GstInvoiceData
       if (parsed && Array.isArray(parsed.items) && parsed.summary) {
+        const normalizedItems: GstInvoiceLineItem[] = parsed.items.map((item) => {
+          const qty = Math.max(1, Math.floor(Number(item.quantity) || 1))
+          const grossAmount = round2(Number(item.grossAmount) || 0)
+          const discountAmount = round2(Number(item.discountAmount) || 0)
+          const taxableValue = round2(Math.max(0, grossAmount - discountAmount))
+          const unitPrice = item.unitPrice != null && Number.isFinite(Number(item.unitPrice))
+            ? round2(Number(item.unitPrice))
+            : round2(grossAmount / qty)
+          const unitDiscount = item.unitDiscount != null && Number.isFinite(Number(item.unitDiscount))
+            ? round2(Number(item.unitDiscount))
+            : round2(discountAmount / qty)
+          const existingTaxSum = round2((Number(item.igst) || 0) + (Number(item.cgst) || 0) + (Number(item.sgst) || 0))
+          const igstRate = Number(item.igstRate) > 0
+            ? Number(item.igstRate)
+            : taxableValue > 0 && existingTaxSum > 0
+              ? round2((existingTaxSum * 100) / taxableValue)
+              : 0
+          const igst = igstRate > 0 ? round2((taxableValue * igstRate) / 100) : existingTaxSum
+          const total = round2(taxableValue + igst)
+          return {
+            ...item,
+            quantity: qty,
+            unitPrice,
+            unitDiscount,
+            grossAmount,
+            discountAmount,
+            taxableValue,
+            igstRate,
+            igst,
+            cgst: 0,
+            sgst: 0,
+            cessRate: 0,
+            cess: 0,
+            total,
+          }
+        })
+        const totalQuantity = normalizedItems.reduce((s, i) => s + i.quantity, 0)
+        const totalGross = round2(normalizedItems.reduce((s, i) => s + i.grossAmount, 0))
+        const totalDiscount = round2(normalizedItems.reduce((s, i) => s + i.discountAmount, 0))
+        const totalTaxable = round2(Math.max(0, totalGross - totalDiscount))
+        const totalIgst = round2(normalizedItems.reduce((s, i) => s + i.igst, 0))
+        const handlingCharges = round2(Number(parsed.summary.handlingCharges ?? order.shippingCharge) || 0)
+        const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
         return {
           ...parsed,
+          isIntraState: false,
           customerGstin: parsed.customerGstin || (order.customerGstin ? sanitizeGstin(order.customerGstin) : undefined),
           invoiceNumber: order.invoiceNumber || overrideInvoiceNumber || parsed.invoiceNumber,
           invoiceDate: order.invoiceDate || overrideInvoiceDate || parsed.invoiceDate,
+          items: normalizedItems,
+          summary: {
+            ...parsed.summary,
+            totalQuantity,
+            grossAmount: totalGross,
+            totalDiscountAmount: totalDiscount,
+            totalTaxableValue: totalTaxable,
+            totalIgst,
+            totalCgst: 0,
+            totalSgst: 0,
+            totalCess: 0,
+            handlingCharges,
+            grandTotal,
+          },
         }
       }
     } catch {
@@ -189,7 +347,6 @@ export function buildGstInvoiceFromOrder(
   const rawItems = parseRawOrderItems(order.items || order.product)
   const billingAddress = order.billingAddress || order.shippingAddress || ""
   const shippingAddress = order.shippingAddress || billingAddress
-  const intraState = isIntraStateGujarat(shippingAddress, order.deliveryPincode)
 
   const items: GstInvoiceLineItem[] = rawItems.map((raw) => {
     const qty = Math.max(1, Math.floor(Number(raw.quantity ?? raw.qty) || 1))
@@ -237,31 +394,23 @@ export function buildGstInvoiceFromOrder(
     const discountAmount = round2(unitDiscount * qty)
     const taxableValue = round2(Math.max(0, grossAmount - discountAmount))
 
-    const igstRate = Number(raw.igstRate ?? matched?.igstRate ?? 0) || 0
-    const cessRate = Number(raw.cess ?? matched?.cess ?? 0) || 0
-
+    let igstRate = Number(raw.igstRate ?? matched?.igstRate ?? 0) || 0
     const unitIgst =
       raw.igstAmount != null && Number.isFinite(Number(raw.igstAmount))
         ? Number(raw.igstAmount)
         : matched?.igstAmount ?? 0
-    const unitCgst =
-      raw.cgstAmount != null && Number.isFinite(Number(raw.cgstAmount))
-        ? Number(raw.cgstAmount)
-        : matched?.cgstAmount ?? 0
 
-    let igst = 0
-    let cgst = 0
-    let sgst = 0
-
-    if (intraState) {
-      cgst = round2(unitCgst * qty)
-      sgst = cgst
-    } else {
-      igst = round2(unitIgst * qty)
+    // If only an IGST amount was provided without explicit rate, infer the rate
+    if (igstRate <= 0 && taxableValue > 0 && unitIgst > 0) {
+      igstRate = round2((unitIgst * qty * 100) / taxableValue)
     }
 
-    const cess = cessRate > 0 ? round2((taxableValue * cessRate) / 100) : 0
-    const total = round2(taxableValue + igst + cgst + sgst + cess)
+    const igst = igstRate > 0 ? round2((taxableValue * igstRate) / 100) : round2(unitIgst * qty)
+    const cgst = 0
+    const sgst = 0
+    const cessRate = 0
+    const cess = 0
+    const total = round2(taxableValue + igst)
 
     return {
       productId: raw.productId || raw.id || matched?.productId || matched?.id || "",
@@ -269,6 +418,8 @@ export function buildGstInvoiceFromOrder(
       description,
       hsn,
       quantity: qty,
+      unitPrice: round2(unitGross),
+      unitDiscount: round2(unitDiscount),
       grossAmount,
       discountAmount,
       taxableValue,
@@ -282,17 +433,17 @@ export function buildGstInvoiceFromOrder(
     }
   })
 
+  const totalQuantity = items.reduce((s, i) => s + i.quantity, 0)
   const totalGross = round2(items.reduce((s, i) => s + i.grossAmount, 0))
   const totalDiscount = round2(items.reduce((s, i) => s + i.discountAmount, 0))
-  const totalTaxable = round2(items.reduce((s, i) => s + i.taxableValue, 0))
+  const totalTaxable = round2(Math.max(0, totalGross - totalDiscount))
   const totalIgst = round2(items.reduce((s, i) => s + i.igst, 0))
-  const totalCgst = round2(items.reduce((s, i) => s + i.cgst, 0))
-  const totalSgst = round2(items.reduce((s, i) => s + i.sgst, 0))
-  const totalCess = round2(items.reduce((s, i) => s + i.cess, 0))
+  const totalCgst = 0
+  const totalSgst = 0
+  const totalCess = 0
   const handlingCharges = round2(order.shippingCharge || 0)
   const walletDiscount = round2(order.discount || 0)
-  const itemsTotal = round2(items.reduce((s, i) => s + i.total, 0))
-  const grandTotal = round2(itemsTotal + handlingCharges)
+  const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
 
   return {
     orderId: order.orderId,
@@ -307,9 +458,10 @@ export function buildGstInvoiceFromOrder(
     customerGstin: sanitizeGstin(order.customerGstin) || undefined,
     billingAddress,
     shippingAddress,
-    isIntraState: intraState,
+    isIntraState: false,
     items,
     summary: {
+      totalQuantity,
       grossAmount: totalGross,
       totalDiscountAmount: totalDiscount,
       totalTaxableValue: totalTaxable,

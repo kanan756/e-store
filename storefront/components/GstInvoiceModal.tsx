@@ -1,8 +1,12 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import type { GstInvoiceData } from "@/lib/gst-invoice"
-import { formatPrice } from "@/lib/format"
+import {
+  buildDetailedCalculationRows,
+  formatInvoiceCurrency,
+  formatInvoicePercent,
+  type GstInvoiceData,
+} from "@/lib/gst-invoice"
 
 interface GstInvoiceModalProps {
   orderId: string | null
@@ -204,9 +208,7 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                     TAX INVOICE
                   </div>
                   <div style={{ fontSize: 12, color: "#6B7280", marginTop: 4 }}>
-                    {invoice.isIntraState
-                      ? "Supply Type: Intra-State (Gujarat • CGST + SGST)"
-                      : "Supply Type: Inter-State (IGST)"}
+                    Tax Regime: IGST
                   </div>
                 </div>
                 <div style={{ textAlign: "right", maxWidth: 340 }}>
@@ -307,18 +309,18 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
 
               {/* Product Details Table (horizontally scrollable on small screens) */}
               <div style={{ overflowX: "auto", marginTop: 18, border: "1px solid #E5E7EB", borderRadius: 10 }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720, fontSize: 12.5 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 780, fontSize: 12.5 }}>
                   <thead>
                     <tr style={{ background: "#F36B12", color: "#FFFFFF", textAlign: "left" }}>
-                      <th style={{ padding: "10px 10px" }}>Product Name</th>
+                      <th style={{ padding: "10px 10px" }}>Product</th>
                       <th style={{ padding: "10px 10px" }}>Description</th>
-                      <th style={{ padding: "10px 8px", textAlign: "center" }}>Qty</th>
-                      <th style={{ padding: "10px 8px", textAlign: "right" }}>Gross</th>
-                      <th style={{ padding: "10px 8px", textAlign: "right" }}>Discount</th>
-                      <th style={{ padding: "10px 8px", textAlign: "right" }}>Taxable</th>
-                      <th style={{ padding: "10px 8px", textAlign: "right" }}>IGST</th>
-                      <th style={{ padding: "10px 8px", textAlign: "right" }}>CGST</th>
-                      <th style={{ padding: "10px 10px", textAlign: "right" }}>Total</th>
+                      <th style={{ padding: "10px 8px", textAlign: "center" }}>Quantity</th>
+                      <th style={{ padding: "10px 8px", textAlign: "right" }}>Gross Amount</th>
+                      <th style={{ padding: "10px 8px", textAlign: "right" }}>Discount Amt</th>
+                      <th style={{ padding: "10px 8px", textAlign: "right" }}>Taxable Amount</th>
+                      <th style={{ padding: "10px 8px", textAlign: "center" }}>IGST (%)</th>
+                      <th style={{ padding: "10px 8px", textAlign: "right" }}>IGST Amount</th>
+                      <th style={{ padding: "10px 10px", textAlign: "right" }}>Net Amount</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -338,13 +340,13 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                           )}
                         </td>
                         <td style={{ padding: "10px 8px", textAlign: "center" }}>{item.quantity}</td>
-                        <td style={{ padding: "10px 8px", textAlign: "right" }}>{formatPrice(item.grossAmount)}</td>
-                        <td style={{ padding: "10px 8px", textAlign: "right" }}>{formatPrice(item.discountAmount)}</td>
-                        <td style={{ padding: "10px 8px", textAlign: "right" }}>{formatPrice(item.taxableValue)}</td>
-                        <td style={{ padding: "10px 8px", textAlign: "right" }}>{formatPrice(item.igst)}</td>
-                        <td style={{ padding: "10px 8px", textAlign: "right" }}>{formatPrice(item.cgst)}</td>
-                        <td style={{ padding: "10px 10px", textAlign: "right", fontWeight: 800 }}>
-                          {formatPrice(item.total)}
+                        <td style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>{formatInvoiceCurrency(item.grossAmount)}</td>
+                        <td style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>{formatInvoiceCurrency(item.discountAmount)}</td>
+                        <td style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>{formatInvoiceCurrency(item.taxableValue)}</td>
+                        <td style={{ padding: "10px 8px", textAlign: "center", whiteSpace: "nowrap" }}>{formatInvoicePercent(item.igstRate)}</td>
+                        <td style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>{formatInvoiceCurrency(item.igst)}</td>
+                        <td style={{ padding: "10px 10px", textAlign: "right", fontWeight: 800, whiteSpace: "nowrap" }}>
+                          {formatInvoiceCurrency(item.total)}
                         </td>
                       </tr>
                     ))}
@@ -352,80 +354,71 @@ export default function GstInvoiceModal({ orderId, onClose }: GstInvoiceModalPro
                 </table>
               </div>
 
-              {/* Summary */}
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 18 }}>
+              {/* Detailed Invoice Calculation */}
+              <div style={{ marginTop: 20 }}>
                 <div
                   style={{
-                    width: "100%",
-                    maxWidth: 340,
+                    fontSize: 13.5,
+                    fontWeight: 800,
+                    color: "#F36B12",
+                    marginBottom: 10,
+                    letterSpacing: "0.01em",
+                  }}
+                >
+                  Detailed Invoice Calculation
+                </div>
+                <div
+                  style={{
                     border: "1px solid #E5E7EB",
                     borderRadius: 10,
                     overflow: "hidden",
                   }}
                 >
-                  <div style={{ padding: "12px 14px", display: "grid", gap: 8, fontSize: 12.5 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: "#6B7280" }}>Gross Amount</span>
-                      <span style={{ fontWeight: 600 }}>{formatPrice(invoice.summary.grossAmount)}</span>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: "#6B7280" }}>Total Discount Amount</span>
-                      <span style={{ fontWeight: 600 }}>- {formatPrice(invoice.summary.totalDiscountAmount)}</span>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: "#6B7280" }}>Total Taxable Value</span>
-                      <span style={{ fontWeight: 600 }}>{formatPrice(invoice.summary.totalTaxableValue)}</span>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: "#6B7280" }}>Total IGST</span>
-                      <span style={{ fontWeight: 600 }}>{formatPrice(invoice.summary.totalIgst)}</span>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: "#6B7280" }}>Total CGST</span>
-                      <span style={{ fontWeight: 600 }}>{formatPrice(invoice.summary.totalCgst)}</span>
-                    </div>
-                    {invoice.summary.totalSgst > 0 && (
-                      <div style={{ display: "flex", justifyContent: "space-between" }}>
-                        <span style={{ color: "#6B7280" }}>Total SGST</span>
-                        <span style={{ fontWeight: 600 }}>{formatPrice(invoice.summary.totalSgst)}</span>
+                  {buildDetailedCalculationRows(invoice).map((row, idx) =>
+                    row.highlight ? (
+                      <div
+                        key={row.label}
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "minmax(150px, 190px) 1fr auto",
+                          alignItems: "center",
+                          gap: 12,
+                          padding: "12px 16px",
+                          background: "#F36B12",
+                          color: "#FFFFFF",
+                          fontWeight: 800,
+                        }}
+                      >
+                        <span style={{ fontSize: 14 }}>{row.label}</span>
+                        <span style={{ fontSize: 12, color: "#FFF7ED", fontWeight: 500 }}>
+                          {row.expression}
+                        </span>
+                        <span style={{ fontSize: 15, textAlign: "right", whiteSpace: "nowrap" }}>
+                          {row.result}
+                        </span>
                       </div>
-                    )}
-                    {invoice.summary.totalCess > 0 && (
-                      <div style={{ display: "flex", justifyContent: "space-between" }}>
-                        <span style={{ color: "#6B7280" }}>Total CESS</span>
-                        <span style={{ fontWeight: 600 }}>{formatPrice(invoice.summary.totalCess)}</span>
+                    ) : (
+                      <div
+                        key={row.label}
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "minmax(150px, 190px) 1fr auto",
+                          alignItems: "center",
+                          gap: 12,
+                          padding: "10px 16px",
+                          borderBottom: "1px solid #E5E7EB",
+                          background: idx % 2 === 1 ? "#F9FAFB" : "#FFFFFF",
+                          fontSize: 12.5,
+                        }}
+                      >
+                        <span style={{ fontWeight: 700, color: "#17191C" }}>{row.label}</span>
+                        <span style={{ color: "#4B5563" }}>{row.expression}</span>
+                        <span style={{ fontWeight: 700, color: "#17191C", textAlign: "right", whiteSpace: "nowrap" }}>
+                          {row.result}
+                        </span>
                       </div>
-                    )}
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span style={{ color: "#6B7280" }}>Handling Charges</span>
-                      <span style={{ fontWeight: 600 }}>
-                        {invoice.summary.handlingCharges > 0
-                          ? formatPrice(invoice.summary.handlingCharges)
-                          : "Free Shipping (₹0.00)"}
-                      </span>
-                    </div>
-                    {invoice.summary.walletDiscount > 0 && (
-                      <div style={{ display: "flex", justifyContent: "space-between" }}>
-                        <span style={{ color: "#6B7280" }}>Wallet Applied</span>
-                        <span style={{ fontWeight: 600 }}>- {formatPrice(invoice.summary.walletDiscount)}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      padding: "12px 14px",
-                      background: "#F36B12",
-                      color: "#FFFFFF",
-                      fontWeight: 800,
-                      fontSize: 15,
-                    }}
-                  >
-                    <span>Grand Total</span>
-                    <span>{formatPrice(invoice.summary.grandTotal)}</span>
-                  </div>
+                    )
+                  )}
                 </div>
               </div>
             </div>

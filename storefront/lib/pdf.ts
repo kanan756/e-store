@@ -1,7 +1,12 @@
 import PDFDocument from "pdfkit";
 import path from "path";
 import fs from "fs";
-import type { GstInvoiceData } from "./gst-invoice";
+import {
+  buildDetailedCalculationRows,
+  formatInvoiceCurrency,
+  formatInvoicePercent,
+  type GstInvoiceData,
+} from "./gst-invoice";
 
 export interface InvoiceLineItem {
   name: string;
@@ -48,12 +53,8 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
       const BORDER = "#E5E7EB";
       const BG_LIGHT = "#F9FAFB";
 
-      // PDFKit's built-in Helvetica uses WinAnsiEncoding (no ₹ glyph)
-      const fmt = (n: number) =>
-        `Rs. ${(Number.isFinite(n) ? n : 0).toLocaleString("en-IN", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })}`;
+      // PDFKit's built-in Helvetica uses WinAnsiEncoding (no ₹ glyph); use Rs. .../- format
+      const fmt = formatInvoiceCurrency;
 
       // Top accent bar
       doc.rect(0, 0, doc.page.width, 8).fill(PRIMARY);
@@ -76,11 +77,7 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
       const metaTop = 86;
       doc.fillColor(PRIMARY).font("Helvetica-Bold").fontSize(18).text("TAX INVOICE", 36, metaTop);
       doc.fillColor(MUTED).font("Helvetica").fontSize(8.5)
-        .text(
-          invoice.isIntraState ? "Supply Type: Intra-State (Gujarat - CGST + SGST)" : "Supply Type: Inter-State (IGST)",
-          36,
-          metaTop + 21
-        );
+        .text("Tax Regime: IGST", 36, metaTop + 21);
 
       doc.rect(310, metaTop - 4, 249, 44).fillAndStroke(BG_LIGHT, BORDER);
       doc.fillColor(MUTED).font("Helvetica-Bold").fontSize(8)
@@ -118,25 +115,25 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
 
       // Product Table Header (A4 usable width: 523pt from x=36 to x=559)
       const cols = [
-        { label: "PRODUCT", x: 38, w: 96, align: "left" as const },
-        { label: "DESCRIPTION", x: 136, w: 102, align: "left" as const },
-        { label: "QTY", x: 240, w: 24, align: "center" as const },
-        { label: "GROSS", x: 266, w: 46, align: "right" as const },
-        { label: "DISC.", x: 314, w: 44, align: "right" as const },
-        { label: "TAXABLE", x: 360, w: 48, align: "right" as const },
-        { label: "IGST", x: 410, w: 46, align: "right" as const },
-        { label: "CGST", x: 458, w: 46, align: "right" as const },
-        { label: "TOTAL", x: 506, w: 51, align: "right" as const },
+        { label: "Product", x: 38, w: 78, align: "left" as const },
+        { label: "Description", x: 118, w: 84, align: "left" as const },
+        { label: "Quantity", x: 204, w: 32, align: "center" as const },
+        { label: "Gross Amount", x: 238, w: 54, align: "right" as const },
+        { label: "Discount Amt", x: 294, w: 50, align: "right" as const },
+        { label: "Taxable Amount", x: 346, w: 56, align: "right" as const },
+        { label: "IGST (%)", x: 404, w: 34, align: "center" as const },
+        { label: "IGST Amount", x: 440, w: 54, align: "right" as const },
+        { label: "Net Amount", x: 496, w: 61, align: "right" as const },
       ];
 
       let y = addrTop + addrBoxH + 14;
       const drawTableHeader = (topY: number) => {
-        doc.rect(36, topY, 523, 22).fill(PRIMARY);
-        doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(7.2);
+        doc.rect(36, topY, 523, 24).fill(PRIMARY);
+        doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(6.6);
         for (const c of cols) {
-          doc.text(c.label, c.x, topY + 7, { width: c.w, align: c.align });
+          doc.text(c.label, c.x, topY + 6, { width: c.w, align: c.align });
         }
-        return topY + 26;
+        return topY + 28;
       };
 
       y = drawTableHeader(y);
@@ -145,13 +142,13 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
         const item = invoice.items[idx];
         const descText = item.hsn ? `${item.description}\nHSN: ${item.hsn}` : item.description;
 
-        doc.font("Helvetica-Bold").fontSize(8);
+        doc.font("Helvetica-Bold").fontSize(7.5);
         const h1 = doc.heightOfString(item.productName, { width: cols[0].w });
-        doc.font("Helvetica").fontSize(7.5);
+        doc.font("Helvetica").fontSize(7);
         const h2 = doc.heightOfString(descText, { width: cols[1].w });
-        const rowH = Math.max(22, h1 + 4, h2 + 4);
+        const rowH = Math.max(20, h1 + 4, h2 + 4);
 
-        if (y + rowH > doc.page.height - 170) {
+        if (y + rowH > doc.page.height - 190) {
           doc.addPage();
           y = drawTableHeader(36);
         }
@@ -160,20 +157,20 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
           doc.rect(36, y - 2, 523, rowH + 4).fill(BG_LIGHT);
         }
 
-        doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8)
+        doc.fillColor(DARK).font("Helvetica-Bold").fontSize(7.5)
           .text(item.productName, cols[0].x, y, { width: cols[0].w });
-        doc.fillColor(MUTED).font("Helvetica").fontSize(7.3)
+        doc.fillColor(MUTED).font("Helvetica").fontSize(7)
           .text(descText, cols[1].x, y, { width: cols[1].w });
 
-        doc.fillColor(DARK).font("Helvetica").fontSize(8)
+        doc.fillColor(DARK).font("Helvetica").fontSize(7)
           .text(String(item.quantity), cols[2].x, y, { width: cols[2].w, align: "center" })
           .text(fmt(item.grossAmount), cols[3].x, y, { width: cols[3].w, align: "right" })
           .text(fmt(item.discountAmount), cols[4].x, y, { width: cols[4].w, align: "right" })
           .text(fmt(item.taxableValue), cols[5].x, y, { width: cols[5].w, align: "right" })
-          .text(fmt(item.igst), cols[6].x, y, { width: cols[6].w, align: "right" })
-          .text(fmt(item.cgst), cols[7].x, y, { width: cols[7].w, align: "right" });
+          .text(formatInvoicePercent(item.igstRate), cols[6].x, y, { width: cols[6].w, align: "center" })
+          .text(fmt(item.igst), cols[7].x, y, { width: cols[7].w, align: "right" });
 
-        doc.font("Helvetica-Bold").fontSize(8)
+        doc.font("Helvetica-Bold").fontSize(7)
           .text(fmt(item.total), cols[8].x, y, { width: cols[8].w, align: "right" });
 
         y += rowH + 4;
@@ -181,51 +178,49 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
         y += 5;
       }
 
-      // Summary Box
-      if (y > doc.page.height - 165) {
+      // Detailed Invoice Calculation Section
+      const calcRows = buildDetailedCalculationRows(invoice);
+      if (y > doc.page.height - 210) {
         doc.addPage();
         y = 40;
       }
 
-      const sumRows: Array<{ label: string; value: string; bold?: boolean; highlight?: boolean }> = [
-        { label: "Gross Amount", value: fmt(invoice.summary.grossAmount) },
-        { label: "Total Discount Amount", value: `- ${fmt(invoice.summary.totalDiscountAmount)}` },
-        { label: "Total Taxable Value", value: fmt(invoice.summary.totalTaxableValue) },
-        { label: "Total IGST", value: fmt(invoice.summary.totalIgst) },
-        { label: "Total CGST", value: fmt(invoice.summary.totalCgst) },
-      ];
-      if (invoice.summary.totalSgst > 0) {
-        sumRows.push({ label: "Total SGST", value: fmt(invoice.summary.totalSgst) });
-      }
-      if (invoice.summary.totalCess > 0) {
-        sumRows.push({ label: "Total CESS", value: fmt(invoice.summary.totalCess) });
-      }
-      sumRows.push({
-        label: "Handling Charges",
-        value: invoice.summary.handlingCharges > 0 ? fmt(invoice.summary.handlingCharges) : "Free Shipping (Rs. 0.00)",
-      });
-      if (invoice.summary.walletDiscount > 0) {
-        sumRows.push({ label: "Wallet Applied", value: `- ${fmt(invoice.summary.walletDiscount)}` });
-      }
-      sumRows.push({ label: "Grand Total", value: fmt(invoice.summary.grandTotal), bold: true, highlight: true });
+      const calcTop = y + 8;
+      doc.fillColor(PRIMARY).font("Helvetica-Bold").fontSize(10.5)
+        .text("Detailed Invoice Calculation", 36, calcTop);
 
-      const sumX = 320;
-      const sumW = 239;
-      let sy = y + 8;
+      let sy = calcTop + 18;
+      const boxX = 36;
+      const boxWidth = 523;
 
-      for (const row of sumRows) {
+      for (const row of calcRows) {
+        doc.font("Helvetica").fontSize(8);
+        const exprH = doc.heightOfString(row.expression, { width: 250 });
+        const rowHeight = row.highlight ? Math.max(28, exprH + 12) : Math.max(18, exprH + 8);
+
+        if (sy + rowHeight > doc.page.height - 65) {
+          doc.addPage();
+          sy = 40;
+        }
+
         if (row.highlight) {
-          doc.rect(sumX, sy - 4, sumW, 24).fill(PRIMARY);
+          doc.rect(boxX, sy, boxWidth, rowHeight).fill(PRIMARY);
+          doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(10)
+            .text(row.label, boxX + 10, sy + 7, { width: 140, align: "left" });
+          doc.fillColor("#FFF7ED").font("Helvetica").fontSize(7.5)
+            .text(row.expression, boxX + 154, sy + 8, { width: 250, align: "left" });
           doc.fillColor("#FFFFFF").font("Helvetica-Bold").fontSize(10.5)
-            .text(row.label, sumX + 10, sy + 2, { width: 120, align: "left" })
-            .text(row.value, sumX + 125, sy + 2, { width: 104, align: "right" });
-          sy += 26;
+            .text(row.result, boxX + 410, sy + 7, { width: 103, align: "right" });
+          sy += rowHeight + 4;
         } else {
-          doc.fillColor(MUTED).font(row.bold ? "Helvetica-Bold" : "Helvetica").fontSize(8.5)
-            .text(row.label, sumX + 8, sy, { width: 120, align: "left" });
-          doc.fillColor(DARK).font(row.bold ? "Helvetica-Bold" : "Helvetica").fontSize(8.5)
-            .text(row.value, sumX + 125, sy, { width: 106, align: "right" });
-          sy += 15;
+          doc.rect(boxX, sy, boxWidth, rowHeight).fillAndStroke("#FFFFFF", BORDER);
+          doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8)
+            .text(row.label, boxX + 10, sy + 5, { width: 140, align: "left" });
+          doc.fillColor(MUTED).font("Helvetica").fontSize(7.8)
+            .text(row.expression, boxX + 154, sy + 5, { width: 250, align: "left" });
+          doc.fillColor(DARK).font("Helvetica-Bold").fontSize(8)
+            .text(row.result, boxX + 410, sy + 5, { width: 103, align: "right" });
+          sy += rowHeight;
         }
       }
 
@@ -260,6 +255,8 @@ export async function generateInvoicePdf(input: LegacyInvoiceInput): Promise<Buf
       description: "—",
       hsn: "",
       quantity: it.quantity,
+      unitPrice: it.unitPrice,
+      unitDiscount: 0,
       grossAmount: lineGross,
       discountAmount: 0,
       taxableValue: lineGross,
@@ -288,6 +285,7 @@ export async function generateInvoicePdf(input: LegacyInvoiceInput): Promise<Buf
     isIntraState: false,
     items,
     summary: {
+      totalQuantity: items.reduce((s, i) => s + i.quantity, 0),
       grossAmount: subtotal,
       totalDiscountAmount: 0,
       totalTaxableValue: subtotal,
