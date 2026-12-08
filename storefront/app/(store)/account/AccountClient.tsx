@@ -23,6 +23,34 @@ interface OrderItem {
   comments: string
 }
 
+function summarizeOrderItems(value: string): string {
+  const raw = String(value || "").trim()
+  if (!raw) return "Order details unavailable"
+
+  if (raw.startsWith("[") || raw.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw)
+      const items = Array.isArray(parsed) ? parsed : [parsed]
+      const quantities = new Map<string, number>()
+      for (const item of items) {
+        const name = typeof item?.name === "string" && item.name.trim() ? item.name.trim() : "Product"
+        const quantity = Math.max(1, Math.floor(Number(item?.quantity ?? item?.qty) || 1))
+        quantities.set(name, (quantities.get(name) || 0) + quantity)
+      }
+
+      const summaries = Array.from(quantities.entries())
+      if (!summaries.length) return "Order details unavailable"
+      const visible = summaries.slice(0, 2).map(([name, quantity]) => `${name} × ${quantity}`)
+      const remaining = summaries.length - visible.length
+      return `${visible.join(", ")}${remaining > 0 ? `, +${remaining} more` : ""}`
+    } catch {
+      return "Order details unavailable"
+    }
+  }
+
+  return raw.length > 120 ? `${raw.slice(0, 117)}…` : raw
+}
+
 export default function AccountClient() {
   const { data: session, status, update } = useSession()
   const router = useRouter()
@@ -724,7 +752,9 @@ export default function AccountClient() {
                               {o.status}
                             </span>
                           </div>
-                          <div style={{ fontSize: 14, color: "#747474", marginTop: 4 }}>{o.product}</div>
+                          <div style={{ fontSize: 14, color: "#747474", marginTop: 4, lineHeight: 1.5 }}>
+                            {summarizeOrderItems(o.product)}
+                          </div>
                         </div>
 
                         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
