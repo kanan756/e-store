@@ -3,11 +3,14 @@ import { revalidatePath } from "next/cache"
 import crypto from "crypto"
 import {
   appendOrder,
+  confirmCouponRedemption,
   deductStockForOrder,
   getOrderByPaymentId,
   getProducts,
   appendOrderStatusHistory,
   logUserActivity,
+  releaseCouponRedemption,
+  withCouponLock,
   type StockOrderLineInput,
 } from "@/lib/sheets"
 import { getEffectivePricing } from "@/lib/pricing"
@@ -76,7 +79,27 @@ export async function POST(request: Request) {
         orderStatus: "Accepted",
         paymentId,
         deliveryPincode: notes.deliveryPincode || undefined,
+        ...(notes.couponCode
+          ? {
+              couponCode: String(notes.couponCode).trim().toUpperCase(),
+              couponDiscountPercent: Number(notes.couponDiscountPercent) || 0,
+              couponDiscountAmount: Number(notes.couponDiscountAmount) || 0,
+            }
+          : {}),
       })
+
+      if (notes.couponCode && customerEmail) {
+        await withCouponLock(() =>
+          confirmCouponRedemption({
+            couponId: notes.couponId ? String(notes.couponId) : undefined,
+            couponCode: String(notes.couponCode),
+            customerEmail,
+            orderId,
+            discountPercentage: Number(notes.couponDiscountPercent) || 0,
+            discountAmount: Number(notes.couponDiscountAmount) || 0,
+          })
+        ).catch(() => {})
+      }
 
       await appendOrderStatusHistory({
         historyId: `HST-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -113,6 +136,15 @@ export async function POST(request: Request) {
       const notes = payment?.notes || {}
       const reason = payment?.error_description || payment?.error_reason || "Payment failed"
       const customerEmail = payment?.email || notes.email || ""
+      if (notes.couponCode && customerEmail) {
+        await withCouponLock(() =>
+          releaseCouponRedemption({
+            couponCode: String(notes.couponCode),
+            customerEmail,
+            orderId: payment?.order_id,
+          })
+        ).catch(() => {})
+      }
       if (customerEmail) {
         await logUserActivity(
           notes.userId || customerEmail,

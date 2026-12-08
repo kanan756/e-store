@@ -22,6 +22,7 @@ import { useCart, type CartItem, type CartPriceChange } from "@/context/cart-con
 import { formatPrice } from "@/lib/format"
 import { CHECKOUT_PHONE_REGEX, sanitizePhoneDigits } from "@/lib/sanitize"
 import { isValidGstin, sanitizeGstin } from "@/lib/gst-invoice"
+import { calculateCouponDiscount } from "@/lib/coupons"
 import Script from "next/script"
 import BackButton from "@/components/BackButton"
 import ClaspoLoader from "@/components/ClaspoLoader"
@@ -163,6 +164,13 @@ export default function CheckoutClient() {
   const [phoneTouched, setPhoneTouched] = useState(false)
   const [gstTouched, setGstTouched] = useState(false)
   const [saveInfo, setSaveInfo] = useState(false)
+  const [couponInput, setCouponInput] = useState("")
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    couponCode: string
+    discountPercentage: number
+  } | null>(null)
+  const [couponLoading, setCouponLoading] = useState(false)
+  const [couponError, setCouponError] = useState("")
 
   const sanitizedGst = sanitizeGstin(form.gstNumber)
   const gstError =
@@ -421,6 +429,7 @@ export default function CheckoutClient() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             pincode: cleanPin,
+            couponCode: appliedCoupon?.couponCode,
             items: items.map((i) => ({
               productId: i.productId || i.id,
               handle: i.id,
@@ -472,7 +481,7 @@ export default function CheckoutClient() {
       active = false
       clearTimeout(timer)
     }
-  }, [form.postalCode, items, subtotal])
+  }, [form.postalCode, items, subtotal, appliedCoupon?.couponCode])
 
 
 
@@ -491,7 +500,53 @@ export default function CheckoutClient() {
       ? "Phone number is required (10 digits)."
       : undefined
 
-  const grossTotal = Math.round((subtotal + (shippingCharge ?? 0)) * 100) / 100
+  const { discountAmount: couponDiscountAmount, discountedSubtotal } = useMemo(() => {
+    if (!appliedCoupon) {
+      return { discountAmount: 0, discountedSubtotal: subtotal }
+    }
+    return calculateCouponDiscount(subtotal, appliedCoupon.discountPercentage)
+  }, [subtotal, appliedCoupon])
+
+  const handleApplyCoupon = useCallback(async () => {
+    const code = couponInput.trim().toUpperCase()
+    if (!code) {
+      setCouponError("Please enter a coupon code.")
+      return
+    }
+    setCouponLoading(true)
+    setCouponError("")
+    try {
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ couponCode: code, subtotal }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.valid) {
+        setAppliedCoupon(null)
+        setCouponError(data.error || "Invalid coupon code.")
+      } else {
+        setAppliedCoupon({
+          couponCode: data.couponCode,
+          discountPercentage: data.discountPercentage,
+        })
+        setCouponInput(data.couponCode)
+        setCouponError("")
+      }
+    } catch {
+      setCouponError("Unable to validate coupon right now. Please try again.")
+    } finally {
+      setCouponLoading(false)
+    }
+  }, [couponInput, subtotal])
+
+  const handleRemoveCoupon = useCallback(() => {
+    setAppliedCoupon(null)
+    setCouponInput("")
+    setCouponError("")
+  }, [])
+
+  const grossTotal = Math.round((discountedSubtotal + (shippingCharge ?? 0)) * 100) / 100
   const maxApplicableWallet = Math.max(0, Math.min(walletBalance, grossTotal))
   const parsedWalletInput = walletInputAmount.trim() === "" ? maxApplicableWallet : Number(walletInputAmount)
   const walletApplied =
@@ -565,6 +620,7 @@ export default function CheckoutClient() {
             checkoutSource: isDirectMode ? "direct" : "cart",
             useWallet,
             walletAmountRequested: cleanWalletApplied,
+            couponCode: appliedCoupon?.couponCode,
             customerName: `${details.firstName} ${details.lastName}`,
             email: details.email,
             deliveryPincode: details.postalCode,
@@ -1108,6 +1164,85 @@ export default function CheckoutClient() {
                   )}
                 </span>
               </div>
+
+              {/* Coupon Code */}
+              <div style={{ marginTop: 12, padding: "12px 14px", borderRadius: 10, background: "#F9FAFB", border: "1px solid #E5E7EB" }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#17191C", marginBottom: 8 }}>
+                  Have a Coupon Code?
+                </div>
+                {appliedCoupon ? (
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, background: "#ECFDF5", border: "1px solid #A7F3D0", padding: "8px 10px", borderRadius: 8 }}>
+                    <div>
+                      <span style={{ fontFamily: "monospace", fontWeight: 800, fontSize: 13.5, color: "#065F46", letterSpacing: "0.06em" }}>
+                        {appliedCoupon.couponCode}
+                      </span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "#059669", marginLeft: 8 }}>
+                        ({appliedCoupon.discountPercentage}% OFF)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRemoveCoupon}
+                      style={{ background: "transparent", border: "none", color: "#DC2626", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input
+                      type="text"
+                      placeholder="Enter 9-char code"
+                      value={couponInput}
+                      onChange={(e) => {
+                        setCouponInput(e.target.value.toUpperCase())
+                        if (couponError) setCouponError("")
+                      }}
+                      maxLength={16}
+                      style={{
+                        flex: 1,
+                        padding: "8px 10px",
+                        borderRadius: 6,
+                        border: "1px solid #D1D5DB",
+                        fontSize: 13,
+                        fontFamily: "monospace",
+                        textTransform: "uppercase",
+                        background: "#FFFFFF",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleApplyCoupon}
+                      disabled={couponLoading}
+                      style={{
+                        background: "#F36B12",
+                        color: "#FFFFFF",
+                        border: "none",
+                        borderRadius: 6,
+                        padding: "8px 14px",
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {couponLoading ? "Applying..." : "Apply"}
+                    </button>
+                  </div>
+                )}
+                {couponError && (
+                  <div style={{ marginTop: 6, fontSize: 12, fontWeight: 600, color: "#DC2626" }}>
+                    {couponError}
+                  </div>
+                )}
+              </div>
+
+              {appliedCoupon && couponDiscountAmount > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12, fontSize: 13.5, color: "#059669", fontWeight: 700 }}>
+                  <span>Coupon ({appliedCoupon.couponCode} • {appliedCoupon.discountPercentage}% OFF)</span>
+                  <span>-{formatPrice(couponDiscountAmount)}</span>
+                </div>
+              )}
 
               {/* CLASPO Wallet Integration */}
               <div style={{ marginTop: 12, padding: "12px 14px", borderRadius: 10, background: "#FFF8F3", border: "1px solid #FED7AA" }}>
