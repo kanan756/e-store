@@ -644,7 +644,7 @@ export default function AccountClient() {
                                 background:
                                   o.status === "Collected by Customer" || o.status === "Delivered"
                                     ? "#ECFDF5"
-                                    : o.status === "Rejected"
+                                    : o.status === "Rejected" || o.status === "Cancelled"
                                     ? "#FEF2F2"
                                     : o.status === "Shipping" || o.status === "Shipped"
                                     ? "#F0FDF4"
@@ -658,7 +658,7 @@ export default function AccountClient() {
                                 color:
                                   o.status === "Collected by Customer" || o.status === "Delivered"
                                     ? "#065F46"
-                                    : o.status === "Rejected"
+                                    : o.status === "Rejected" || o.status === "Cancelled"
                                     ? "#DC2626"
                                     : o.status === "Shipping" || o.status === "Shipped"
                                     ? "#059669"

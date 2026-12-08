@@ -5,6 +5,7 @@ import {
   appendOrder,
   confirmCouponRedemption,
   deductStockForOrder,
+  generateNextOrderId,
   getOrderByPaymentId,
   getProducts,
   appendOrderStatusHistory,
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
       }
 
       const notes = payment.notes || {}
-      const orderId = `ORD-${Date.now()}`
+      const orderId = await generateNextOrderId()
       const amount = payment.amount ? payment.amount / 100 : 0
       const customerEmail = payment.email || notes.email || ""
       const customerName = notes.customerName || "Customer"

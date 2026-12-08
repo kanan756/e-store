@@ -159,6 +159,14 @@ function StatusBadge({ status }: { status: string }) {
     case "Order Returned":
       color = "#0F766E"
       bg = "#F0FDFA"
+      border = "#99F6E4"
+      break
+    case "Cancelled":
+      color = "#DC2626"
+      bg = "#FEF2F2"
+      border = "#FECACA"
+      break
+      bg = "#F0FDFA"
       border = "#5EEAD4"
       break
     case "Cancelled":
@@ -251,6 +259,66 @@ function OrderTrackingTimeline({ order }: { order: EnrichedCustomerOrder }) {
           <strong>Reason: </strong>
           <span>{order.rejectionReason || "No specific reason provided."}</span>
         </div>
+      </div>
+    )
+  }
+
+  // 1b. Cancelled status display
+  if (currentStatus === "Cancelled") {
+    return (
+      <div
+        style={{
+          marginTop: 18,
+          background: "#FEF2F2",
+          border: "1px solid #FECACA",
+          borderRadius: 12,
+          padding: "16px 20px",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+          <div
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: "50%",
+              background: "#FEE2E2",
+              color: "#DC2626",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontWeight: 800,
+              fontSize: 14,
+            }}
+          >
+            ✕
+          </div>
+          <span style={{ fontWeight: 800, color: "#991B1B", fontSize: 15 }}>
+            Order Cancelled
+          </span>
+          {order.cancellationDate && (
+            <span style={{ fontSize: 12, color: "#7F1D1D" }}>
+              • {formatCustomerDateTime(order.cancellationDate)}
+            </span>
+          )}
+        </div>
+        <p style={{ fontSize: 13.5, color: "#7F1D1D", margin: "0 0 10px", lineHeight: 1.5 }}>
+          This order was cancelled. If you paid online via Razorpay, your refund has been initiated automatically and will reflect in 5–7 business days.
+        </p>
+        {(order.cancellationReason || order.rejectionReason) && (
+          <div
+            style={{
+              background: "#FFFFFF",
+              padding: "10px 14px",
+              borderRadius: 8,
+              border: "1px solid #FCA5A5",
+              fontSize: 13,
+              color: "#991B1B",
+            }}
+          >
+            <strong>Reason: </strong>
+            <span>{order.cancellationReason || order.rejectionReason}</span>
+          </div>
+        )}
       </div>
     )
   }
@@ -454,17 +522,20 @@ function OrderCard({
   order,
   orderReturns,
   onOpenReturn,
+  onOpenCancel,
   onViewInvoice,
 }: {
   order: EnrichedCustomerOrder
   orderReturns: ReturnRequestRecord[]
   onOpenReturn: (order: EnrichedCustomerOrder, items: ParsedOrderProduct[]) => void
+  onOpenCancel: (order: EnrichedCustomerOrder) => void
   onViewInvoice: (orderId: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const currentStatus = order.orderStatus || order.status || "Pending"
   const products = parseCustomerOrderProducts(order.items || order.product)
   const totalAmount = order.totalAmount || order.amount || 0
+  const canCancelOrder = ["Pending", "Processing", "Accepted", "Packing", "Ready to Ship"].includes(currentStatus)
 
   const hasCompletedReturn = orderReturns.some((r) => r.returnStatus === "Wallet Credited")
   const displayStatus =
@@ -718,6 +789,24 @@ function OrderCard({
             >
               Download Invoice PDF
             </a>
+            {canCancelOrder && (
+              <button
+                type="button"
+                onClick={() => onOpenCancel(order)}
+                style={{
+                  padding: "9px 16px",
+                  borderRadius: 8,
+                  border: "1.5px solid #FCA5A5",
+                  background: "#FEF2F2",
+                  color: "#DC2626",
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Cancel Order
+              </button>
+            )}
             {canReturnOrder && (
               <button
                 type="button"
@@ -763,6 +852,14 @@ export default function TrackOrderClient() {
   const [reviewStep, setReviewStep] = useState(false)
   const [submittingReturn, setSubmittingReturn] = useState(false)
   const [returnError, setReturnError] = useState("")
+
+  // Cancel modal state
+  const [cancelModalOrder, setCancelModalOrder] = useState<EnrichedCustomerOrder | null>(null)
+  const [cancelReason, setCancelReason] = useState("Ordered by mistake")
+  const [cancelCustomReason, setCancelCustomReason] = useState("")
+  const [cancellingOrder, setCancellingOrder] = useState(false)
+  const [cancelError, setCancelError] = useState("")
+  const [cancelNotice, setCancelNotice] = useState("")
   const [returnSuccess, setReturnSuccess] = useState("")
   const [invoiceOrderId, setInvoiceOrderId] = useState<string | null>(null)
 
@@ -1076,12 +1173,23 @@ export default function TrackOrderClient() {
                     {returnSuccess}
                   </div>
                 )}
+                {cancelNotice && (
+                  <div style={{ padding: "14px 18px", background: "#ECFDF5", border: "1px solid #A7F3D0", borderRadius: 12, color: "#065F46", fontSize: 14, fontWeight: 600 }}>
+                    {cancelNotice}
+                  </div>
+                )}
                 {orders.map((order) => (
                   <OrderCard
                     key={order.orderId}
                     order={order}
                     orderReturns={returns.filter((r) => r.orderId === order.orderId)}
                     onOpenReturn={openReturnModal}
+                    onOpenCancel={(ord) => {
+                      setCancelModalOrder(ord)
+                      setCancelReason("Ordered by mistake")
+                      setCancelCustomReason("")
+                      setCancelError("")
+                    }}
                     onViewInvoice={(id) => setInvoiceOrderId(id)}
                   />
                 ))}
@@ -1321,6 +1429,182 @@ export default function TrackOrderClient() {
           </div>
         </div>
       )}
+      {/* Cancel Order Modal */}
+      {cancelModalOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cancel Order"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !cancellingOrder) setCancelModalOrder(null)
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(17, 24, 39, 0.6)",
+            backdropFilter: "blur(4px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            style={{
+              background: "#FFFFFF",
+              borderRadius: 16,
+              maxWidth: 480,
+              width: "100%",
+              padding: 24,
+              boxShadow: "0 24px 60px rgba(0, 0, 0, 0.25)",
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+              <h3 style={{ fontSize: 18, fontWeight: 800, color: "#17191C", margin: 0 }}>
+                Cancel Order #{cancelModalOrder.orderId}
+              </h3>
+              <button
+                type="button"
+                disabled={cancellingOrder}
+                onClick={() => setCancelModalOrder(null)}
+                style={{ background: "none", border: "none", fontSize: 20, cursor: "pointer", color: "#6B7280" }}
+              >
+                ×
+              </button>
+            </div>
+
+            <p style={{ fontSize: 13.5, color: "#4B5563", lineHeight: 1.55, margin: "0 0 16px" }}>
+              Select a reason for cancelling this order. If you paid online via Razorpay, your refund will be initiated automatically (5–7 business days).
+            </p>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+              {[
+                "Ordered by mistake",
+                "Found a better price",
+                "Need to change address / phone",
+                "Delivery taking too long",
+                "Other",
+              ].map((reasonOption) => {
+                const selected = cancelReason === reasonOption
+                return (
+                  <button
+                    key={reasonOption}
+                    type="button"
+                    onClick={() => setCancelReason(reasonOption)}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: 9999,
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      border: selected ? "1.5px solid #F36B12" : "1px solid #D1D5DB",
+                      background: selected ? "#FFF5EE" : "#FFFFFF",
+                      color: selected ? "#D9570A" : "#374151",
+                    }}
+                  >
+                    {reasonOption}
+                  </button>
+                )
+              })}
+            </div>
+
+            {cancelReason === "Other" && (
+              <textarea
+                rows={3}
+                placeholder="Please share your reason for cancelling…"
+                value={cancelCustomReason}
+                onChange={(e) => setCancelCustomReason(e.target.value)}
+                style={{
+                  width: "100%",
+                  padding: "10px 12px",
+                  borderRadius: 8,
+                  border: "1px solid #D1D5DB",
+                  fontSize: 13.5,
+                  marginBottom: 12,
+                  boxSizing: "border-box",
+                  fontFamily: "inherit",
+                }}
+              />
+            )}
+
+            {cancelError && (
+              <div style={{ fontSize: 13, fontWeight: 600, color: "#DC2626", marginBottom: 12 }}>
+                {cancelError}
+              </div>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 8 }}>
+              <button
+                type="button"
+                disabled={cancellingOrder}
+                onClick={() => setCancelModalOrder(null)}
+                style={{
+                  padding: "10px 16px",
+                  borderRadius: 8,
+                  border: "1px solid #D1D5DB",
+                  background: "#FFFFFF",
+                  color: "#374151",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Keep Order
+              </button>
+              <button
+                type="button"
+                disabled={cancellingOrder}
+                onClick={async () => {
+                  const finalReason =
+                    cancelReason === "Other"
+                      ? cancelCustomReason.trim() || "Cancelled by customer"
+                      : cancelReason
+                  setCancellingOrder(true)
+                  setCancelError("")
+                  try {
+                    const res = await fetch(
+                      `/api/orders/${encodeURIComponent(cancelModalOrder.orderId)}/cancel`,
+                      {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ reason: finalReason }),
+                      }
+                    )
+                    const data = await res.json()
+                    if (!res.ok || !data.success) {
+                      throw new Error(data.error || "Failed to cancel order")
+                    }
+                    setCancelNotice(
+                      data.refundIssued
+                        ? `Order #${cancelModalOrder.orderId} cancelled. Your Razorpay refund has been initiated.`
+                        : `Order #${cancelModalOrder.orderId} has been cancelled.`
+                    )
+                    setCancelModalOrder(null)
+                    void loadOrdersAndReturns(ordersPagination.page)
+                  } catch (err: any) {
+                    setCancelError(err?.message || "Unable to cancel order.")
+                  } finally {
+                    setCancellingOrder(false)
+                  }
+                }}
+                style={{
+                  padding: "10px 18px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: "#DC2626",
+                  color: "#FFFFFF",
+                  fontWeight: 700,
+                  cursor: cancellingOrder ? "not-allowed" : "pointer",
+                  opacity: cancellingOrder ? 0.6 : 1,
+                }}
+              >
+                {cancellingOrder ? "Cancelling…" : "Confirm Cancellation"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <GstInvoiceModal
         orderId={invoiceOrderId}
         onClose={() => setInvoiceOrderId(null)}

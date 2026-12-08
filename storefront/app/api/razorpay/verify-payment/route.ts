@@ -9,6 +9,7 @@ import {
   confirmCouponRedemption,
   deductStockForOrder,
   debitCustomerWallet,
+  generateNextOrderId,
   getOrderByPaymentId,
   getProducts,
   getUserByEmail,
@@ -113,7 +114,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const orderId = `ORD-${Date.now()}`
+    const orderId = await generateNextOrderId()
 
     // Verify any wallet deduction and coupon details from Razorpay's server-side order notes (never trust client values)
     let serverWalletApplied = 0

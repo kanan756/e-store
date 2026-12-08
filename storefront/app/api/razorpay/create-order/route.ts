@@ -140,7 +140,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const { getProducts, getUserByEmail, invalidateProductsCache } = await import("@/lib/sheets")
+    const { getProducts, getUserByEmail, invalidateProductsCache, generateNextOrderId } = await import("@/lib/sheets")
     const dbUser = await getUserByEmail(verifiedEmail).catch(() => null)
     const verifiedUserId = dbUser?.userId || (authSession.user as any).id || `usr_${verifiedEmail}`
 
@@ -410,7 +410,7 @@ export async function POST(request: Request) {
 
     // If CLASPO Wallet covers 100% of the order (payable = ₹0), complete directly
     if (totalAmountInr === 0 && walletApplied > 0) {
-      const orderId = `ORD-${Date.now()}`
+      const orderId = await generateNextOrderId()
       const walletPayId = `WALLET-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
 
       if (appliedCoupon) {

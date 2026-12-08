@@ -1264,11 +1264,11 @@ export const ORDER_LIFECYCLE_SEQUENCE = [
 ] as const
 
 export const ALLOWED_STATUS_TRANSITIONS: Record<string, string[]> = {
-  Pending: ["Accepted", "Rejected"],
-  Processing: ["Accepted", "Packing", "Ready to Ship", "Shipping", "Collected by Customer", "Rejected"],
-  Accepted: ["Packing", "Ready to Ship", "Shipping", "Collected by Customer", "Rejected"],
-  Packing: ["Ready to Ship", "Shipping", "Collected by Customer"],
-  "Ready to Ship": ["Shipping", "Collected by Customer"],
+  Pending: ["Accepted", "Rejected", "Cancelled"],
+  Processing: ["Accepted", "Packing", "Ready to Ship", "Shipping", "Collected by Customer", "Rejected", "Cancelled"],
+  Accepted: ["Packing", "Ready to Ship", "Shipping", "Collected by Customer", "Rejected", "Cancelled"],
+  Packing: ["Ready to Ship", "Shipping", "Collected by Customer", "Cancelled"],
+  "Ready to Ship": ["Shipping", "Collected by Customer", "Cancelled"],
   Shipping: ["Collected by Customer"],
   Shipped: ["Collected by Customer"],
   "Collected by Customer": [],
@@ -1417,6 +1417,10 @@ export async function transitionOrderStatus(params: {
   else if (newStatus === "Rejected") {
     timestampUpdates.rejectedAt = now
     timestampUpdates.rejectionReason = rejectionReason || remarks || ""
+  } else if (newStatus === "Cancelled") {
+    timestampUpdates.cancellationStatus = "Cancelled"
+    timestampUpdates.cancellationReason = rejectionReason || remarks || "Cancelled by customer"
+    timestampUpdates.cancellationDate = now
   } else if (newStatus === "Packing") timestampUpdates.packingAt = now
   else if (newStatus === "Ready to Ship") timestampUpdates.readyToShipAt = now
   else if (newStatus === "Shipping") timestampUpdates.shippingAt = now
@@ -1445,6 +1449,11 @@ export async function transitionOrderStatus(params: {
       batchData.push({ range: `Orders!S${match.rowIndex}`, values: [[now]] })
     } else if (newStatus === "Rejected") {
       batchData.push({ range: `Orders!T${match.rowIndex}:U${match.rowIndex}`, values: [[now, rejectionReason || ""]] })
+    } else if (newStatus === "Cancelled") {
+      batchData.push({
+        range: `Orders!AT${match.rowIndex}:AV${match.rowIndex}`,
+        values: [["Cancelled", rejectionReason || remarks || "Cancelled by customer", now]],
+      })
     } else if (newStatus === "Packing") {
       batchData.push({ range: `Orders!V${match.rowIndex}`, values: [[now]] })
     } else if (newStatus === "Ready to Ship") {
@@ -1515,6 +1524,46 @@ export async function rejectOrder(
   })
 }
 
+export async function cancelOrderByCustomer(
+  orderId: string,
+  cancellationReason = "",
+  changedBy = "customer"
+): Promise<{ success: boolean; error?: string; order?: Order }> {
+  return transitionOrderStatus({
+    orderId,
+    newStatus: "Cancelled",
+    changedBy,
+    rejectionReason: cancellationReason,
+    remarks: cancellationReason ? `Cancelled by customer: ${cancellationReason}` : "Cancelled by customer",
+  })
+}
+
+export async function generateNextOrderId(): Promise<string> {
+  invalidateOrdersCache()
+  const existingOrders = await getAllOrders().catch(() => [])
+  const used = new Set<string>()
+  let maxSeq = 0
+  for (const o of existingOrders) {
+    const id = (o.orderId || "").trim()
+    if (!id) continue
+    used.add(id)
+    const m = id.match(/^ORD-(\d{1,7})$/)
+    if (m) {
+      const seq = parseInt(m[1], 10)
+      if (Number.isFinite(seq) && seq > maxSeq) {
+        maxSeq = seq
+      }
+    }
+  }
+  let next = maxSeq + 1
+  let candidate = `ORD-${String(next).padStart(5, "0")}`
+  while (used.has(candidate)) {
+    next++
+    candidate = `ORD-${String(next).padStart(5, "0")}`
+  }
+  return candidate
+}
+
 export async function appendOrder(orderData: {
   orderId?: string
   customerName: string
@@ -1568,7 +1617,7 @@ export async function appendOrder(orderData: {
   couponDiscountPercent?: number
   couponDiscountAmount?: number
 }): Promise<string> {
-  const orderId = orderData.orderId || `ORD-${Date.now()}`
+  const orderId = orderData.orderId || (await generateNextOrderId())
   const orderNumber = orderData.orderNumber || `CLS-${Date.now().toString().slice(-6)}`
   const cleanEmail = orderData.email.trim().toLowerCase()
 
