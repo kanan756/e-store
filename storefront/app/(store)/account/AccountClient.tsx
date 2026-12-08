@@ -120,13 +120,8 @@ export default function AccountClient() {
       setOrders((current) => current.map((order) =>
         order.orderId === cancelOrder.orderId ? { ...order, status: "Cancelled" } : order
       ))
-      const refundMessages = []
-      if (data.refundIssued) refundMessages.push("Your Razorpay refund has been initiated.")
-      if (data.walletCreditIssued) refundMessages.push("Your CLASPO Wallet funds have been returned.")
-      const refundNeedsHelp = data.refundError || data.walletCreditError
-      setCancelNotice(refundNeedsHelp
-        ? `Order cancelled, but a refund needs support follow-up. Please contact support with order ${cancelOrder.orderId}.`
-        : `Order ${cancelOrder.orderId} has been cancelled.${refundMessages.length ? ` ${refundMessages.join(" ")}` : ""}`
+      setCancelNotice(
+        `We’ve received your cancellation request for order ${cancelOrder.orderId}. The CLASPO team will review it shortly and update you about the next steps.`
       )
       setCancelOrder(null)
     } catch (error: any) {

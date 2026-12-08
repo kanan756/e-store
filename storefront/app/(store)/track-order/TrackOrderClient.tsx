@@ -330,7 +330,7 @@ function OrderTrackingTimeline({ order }: { order: EnrichedCustomerOrder }) {
           )}
         </div>
         <p style={{ fontSize: 13.5, color: "#7F1D1D", margin: "0 0 10px", lineHeight: 1.5 }}>
-          This order was cancelled. If you paid online via Razorpay, your refund has been initiated automatically and will reflect in 5–7 business days.
+          We’ve received your cancellation request. The CLASPO team will review it shortly and update you about the next steps.
         </p>
         {(order.cancellationReason || order.rejectionReason) && (
           <div
