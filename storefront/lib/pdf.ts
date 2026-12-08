@@ -178,7 +178,7 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
 
       // Detailed Invoice Calculation Section
       const calcRows = buildDetailedCalculationRows(invoice);
-      if (y > doc.page.height - 210) {
+      if (y > doc.page.height - 235) {
         doc.addPage();
         y = 40;
       }
@@ -194,7 +194,7 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
       for (const row of calcRows) {
         const rowHeight = row.highlight ? 26 : 19;
 
-        if (sy + rowHeight > doc.page.height - 65) {
+        if (sy + rowHeight > doc.page.height - 74) {
           doc.addPage();
           sy = 40;
         }
@@ -216,17 +216,19 @@ export async function generateGstInvoicePdf(invoice: GstInvoiceData): Promise<Bu
         }
       }
 
-      // Footer
-      const footerY = doc.page.height - 54;
-      doc.moveTo(36, footerY - 10).lineTo(559, footerY - 10).lineWidth(0.8).strokeColor(BORDER).stroke();
+      // Footer (placed safely inside the 36pt bottom margin with lineBreak: false to prevent extra blank pages)
+      const footerY = doc.page.height - 62;
+      doc.moveTo(36, footerY - 8).lineTo(559, footerY - 8).lineWidth(0.8).strokeColor(BORDER).stroke();
       doc.fillColor(MUTED).font("Helvetica").fontSize(8)
         .text("This is a computer-generated GST Tax Invoice from CLASPO UTILITIES PRIVATE LIMITED.", 36, footerY, {
           align: "center",
           width: 523,
+          lineBreak: false,
         })
         .text("For support, contact support@claspo.store or +91 6351854283.", 36, footerY + 12, {
           align: "center",
           width: 523,
+          lineBreak: false,
         });
 
       doc.end();
