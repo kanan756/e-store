@@ -3,10 +3,21 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { getProductManagerSession } from "@/lib/pm-auth"
 import { getCouponById, updateCoupon, withCouponLock } from "@/lib/sheets"
-import { getCouponStatus, istDateTimeToIso } from "@/lib/coupons"
+import {
+  PROVIDER_MAX_COUPON_RECIPIENTS,
+  getCouponStatus,
+  istDateTimeToIso,
+} from "@/lib/coupons"
 import { deleteProductMedia } from "@/lib/cloudinary"
 
 const updateCouponSchema = z.object({
+  distributionType: z.enum(["Public", "Personal"]).optional(),
+  maxRecipients: z.coerce
+    .number()
+    .int()
+    .min(1, "Recipient limit must be at least 1.")
+    .max(PROVIDER_MAX_COUPON_RECIPIENTS, `Recipient limit cannot exceed provider limit (${PROVIDER_MAX_COUPON_RECIPIENTS}).`)
+    .optional(),
   discountPercentage: z.coerce
     .number()
     .gt(0, "Discount percentage must be greater than 0.")
@@ -82,9 +93,10 @@ export async function PATCH(
       const nextBannerUrl = data.bannerImageUrl ?? existing.bannerImageUrl
       const nextBannerPublicId = data.bannerImagePublicId ?? existing.bannerImagePublicId
       const nextPublished = data.isPublished ?? existing.isPublished
+      const nextDistribution = data.distributionType ?? existing.distributionType
 
-      if (nextPublished && !nextBannerUrl) {
-        throw new Error("Please upload a coupon banner image before publishing.")
+      if (nextDistribution === "Public" && nextPublished && !nextBannerUrl) {
+        throw new Error("Please upload a coupon banner image before publishing a Public coupon.")
       }
 
       if (
@@ -96,6 +108,8 @@ export async function PATCH(
       }
 
       const updated = await updateCoupon(couponId, {
+        distributionType: nextDistribution,
+        maxRecipients: data.maxRecipients ?? existing.maxRecipients,
         discountPercentage:
           data.discountPercentage !== undefined
             ? Math.round(data.discountPercentage * 100) / 100
