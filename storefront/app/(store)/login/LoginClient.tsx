@@ -73,6 +73,27 @@ export default function LoginClient() {
 
     try {
       const cleanEmail = email.trim().toLowerCase()
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setError("Please enter a valid email address.")
+        setLoading(false)
+        return
+      }
+
+      const checkRes = await fetch("/api/auth/login-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail }),
+      })
+      const checkData = await checkRes.json().catch(() => ({}))
+      if (!checkRes.ok) {
+        setError(
+          checkData.error ||
+            "No account found with this email address. Please register to create a CLASPO account."
+        )
+        setLoading(false)
+        return
+      }
+
       const res = await signIn("credentials", {
         email: cleanEmail,
         password,

@@ -1,13 +1,27 @@
 import { NextResponse } from "next/server"
+import { cookies } from "next/headers"
 import { z } from "zod"
 import bcrypt from "bcryptjs"
-import { getUserByEmail, getUserByUsername, appendUser, logUserActivity } from "@/lib/sheets"
+import {
+  getUserByEmail,
+  getUserByUsername,
+  appendUser,
+  logUserActivity,
+  getLatestEmailVerification,
+  updateEmailVerificationRecord,
+  withEmailVerificationLock,
+} from "@/lib/sheets"
 import { rateLimit } from "@/lib/rate-limit"
+import {
+  REG_VERIFIED_COOKIE_NAME,
+  verifySignedEmailToken,
+} from "@/lib/email-verification"
 
 const registerSchema = z.object({
   fullName: z.string().trim().min(2, "Full name must be at least 2 characters").max(100),
   phoneNumber: z.string().trim().max(20).optional().default(""),
   email: z.string().trim().email("Please enter a valid email address").max(254),
+  verificationToken: z.string().trim().optional(),
   password: z
     .string()
     .min(8, "Password must be at least 8 characters")
@@ -39,8 +53,44 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: firstError }, { status: 400 })
     }
 
-    const { fullName, phoneNumber, email, password } = parsed.data
+    const { fullName, phoneNumber, email, password, verificationToken: bodyToken } = parsed.data
     const cleanEmail = email.toLowerCase()
+
+    // 0. Server-side email OTP verification check (cannot be bypassed by frontend)
+    const cookieStore = await cookies()
+    const cookieToken = cookieStore.get(REG_VERIFIED_COOKIE_NAME)?.value
+    const tokenToVerify = bodyToken || cookieToken || ""
+    const verifiedPayload = verifySignedEmailToken(tokenToVerify)
+
+    if (!verifiedPayload || verifiedPayload.email !== cleanEmail) {
+      return NextResponse.json(
+        { error: "Please verify your email address with an OTP before registering." },
+        { status: 400 }
+      )
+    }
+
+    const verificationValid = await withEmailVerificationLock(async () => {
+      const record = await getLatestEmailVerification(cleanEmail)
+      if (
+        !record ||
+        record.verificationId !== verifiedPayload.verificationId ||
+        record.status !== "Verified"
+      ) {
+        return false
+      }
+      if (Date.now() > new Date(record.expiresAt).getTime() + 20 * 60_000) {
+        await updateEmailVerificationRecord(record.verificationId, { status: "Expired" })
+        return false
+      }
+      return true
+    })
+
+    if (!verificationValid) {
+      return NextResponse.json(
+        { error: "Your email verification session has expired or was already used. Please verify your email again." },
+        { status: 400 }
+      )
+    }
 
     // 1. Check duplicate email
     const existingEmail = await getUserByEmail(cleanEmail)
@@ -74,19 +124,23 @@ export async function POST(request: Request) {
       passwordHash,
       provider: "credentials",
       profileImage: "",
-      emailVerified: "",
+      emailVerified: now,
       createdAt: now,
       updatedAt: now,
     })
+
+    await withEmailVerificationLock(() =>
+      updateEmailVerificationRecord(verifiedPayload.verificationId, { status: "Consumed" })
+    ).catch(() => {})
 
     // 5. Log activity
     await logUserActivity(
       userId,
       "USER_REGISTER",
-      `Customer registered with email ${cleanEmail}`
+      `Customer registered with verified email ${cleanEmail}`
     ).catch(() => {})
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       message: "Account created successfully",
       user: {
@@ -96,6 +150,8 @@ export async function POST(request: Request) {
         username: created.username,
       },
     })
+    res.cookies.delete(REG_VERIFIED_COOKIE_NAME)
+    return res
   } catch (err) {
     console.error("Registration error:", err)
     return NextResponse.json({ error: "Registration failed. Please try again." }, { status: 500 })

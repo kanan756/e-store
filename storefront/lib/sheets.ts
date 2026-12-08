@@ -411,7 +411,35 @@ export const STORE_SHEETS = {
     "Description",
     "CreatedAt",
   ],
+  EmailVerifications: [
+    "VerificationID",
+    "Email",
+    "OtpHash",
+    "Attempts",
+    "MaxAttempts",
+    "Status",
+    "LastSentAt",
+    "ExpiresAt",
+    "VerifiedAt",
+    "CreatedAt",
+  ],
 } as const
+
+export type EmailVerificationStatus = "Pending" | "Verified" | "Expired" | "Consumed"
+
+export interface EmailVerificationRecord {
+  rowIndex?: number
+  verificationId: string
+  email: string
+  otpHash: string
+  attempts: number
+  maxAttempts: number
+  status: EmailVerificationStatus
+  lastSentAt: string
+  expiresAt: string
+  verifiedAt: string
+  createdAt: string
+}
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface User {
@@ -6106,4 +6134,199 @@ export function slugify(str: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "")
+}
+
+// ── Registration Email Verifications (Google Sheets) ─────────────────────────
+let emailVerificationLockChain: Promise<void> = Promise.resolve()
+export async function withEmailVerificationLock<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void
+  const prev = emailVerificationLockChain
+  emailVerificationLockChain = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+  }
+}
+
+function mapEmailVerificationRow(r: any[], rowIndex: number): EmailVerificationRecord {
+  const rawStatus = String(r[5] ?? "Pending").trim()
+  const status: EmailVerificationStatus =
+    rawStatus === "Verified" || rawStatus === "Expired" || rawStatus === "Consumed"
+      ? rawStatus
+      : "Pending"
+  return {
+    rowIndex,
+    verificationId: String(r[0] ?? "").trim(),
+    email: String(r[1] ?? "").trim().toLowerCase(),
+    otpHash: String(r[2] ?? "").trim(),
+    attempts: Number(r[3]) || 0,
+    maxAttempts: Number(r[4]) || 5,
+    status,
+    lastSentAt: String(r[6] ?? "").trim(),
+    expiresAt: String(r[7] ?? "").trim(),
+    verifiedAt: String(r[8] ?? "").trim(),
+    createdAt: String(r[9] ?? "").trim(),
+  }
+}
+
+export async function getLatestEmailVerification(
+  email: string
+): Promise<EmailVerificationRecord | null> {
+  if (!isSheetsConfigured()) return null
+  try {
+    await ensureAllSheetsInitialized()
+    const cleanEmail = email.trim().toLowerCase()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "EmailVerifications!A2:J",
+    })
+    const rows = res.data.values ?? []
+    const matches = rows
+      .map((r, i) => mapEmailVerificationRow(r, i + 2))
+      .filter((v) => v.verificationId && v.email === cleanEmail)
+      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+
+    return matches[0] ?? null
+  } catch (err) {
+    console.error("Failed to fetch EmailVerifications:", err)
+    return null
+  }
+}
+
+export async function upsertEmailVerification(params: {
+  email: string
+  otpHash: string
+  expiresAt: string
+  maxAttempts: number
+  cooldownMs: number
+}): Promise<{ ok: true; record: EmailVerificationRecord } | { ok: false; retryAfterSeconds: number }> {
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+
+  return withEmailVerificationLock(async () => {
+    await ensureAllSheetsInitialized()
+    const cleanEmail = params.email.trim().toLowerCase()
+    const existing = await getLatestEmailVerification(cleanEmail)
+    const nowMs = Date.now()
+    const now = new Date(nowMs).toISOString()
+
+    if (existing && existing.status !== "Consumed" && existing.lastSentAt) {
+      const lastSentMs = new Date(existing.lastSentAt).getTime()
+      if (!Number.isNaN(lastSentMs) && nowMs - lastSentMs < params.cooldownMs) {
+        const retryAfterSeconds = Math.ceil((params.cooldownMs - (nowMs - lastSentMs)) / 1000)
+        return { ok: false, retryAfterSeconds }
+      }
+    }
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+
+    const verificationId = `EVF-${nowMs}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+    const record: EmailVerificationRecord = {
+      verificationId,
+      email: cleanEmail,
+      otpHash: params.otpHash,
+      attempts: 0,
+      maxAttempts: params.maxAttempts,
+      status: "Pending",
+      lastSentAt: now,
+      expiresAt: params.expiresAt,
+      verifiedAt: "",
+      createdAt: now,
+    }
+
+    if (existing && existing.rowIndex && existing.status !== "Consumed") {
+      await sheets.spreadsheets.values.update({
+        spreadsheetId,
+        range: `EmailVerifications!A${existing.rowIndex}:J${existing.rowIndex}`,
+        valueInputOption: "RAW",
+        requestBody: {
+          values: [[
+            record.verificationId,
+            record.email,
+            record.otpHash,
+            record.attempts,
+            record.maxAttempts,
+            record.status,
+            record.lastSentAt,
+            record.expiresAt,
+            record.verifiedAt,
+            record.createdAt,
+          ]],
+        },
+      })
+      return { ok: true, record: { ...record, rowIndex: existing.rowIndex } }
+    }
+
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: "EmailVerifications!A:J",
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[
+          record.verificationId,
+          record.email,
+          record.otpHash,
+          record.attempts,
+          record.maxAttempts,
+          record.status,
+          record.lastSentAt,
+          record.expiresAt,
+          record.verifiedAt,
+          record.createdAt,
+        ]],
+      },
+    })
+    return { ok: true, record }
+  })
+}
+
+export async function updateEmailVerificationRecord(
+  verificationId: string,
+  updates: Partial<Pick<EmailVerificationRecord, "attempts" | "status" | "verifiedAt">>
+): Promise<boolean> {
+  if (!isSheetsConfigured()) return false
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "EmailVerifications!A2:J",
+  })
+  const rows = res.data.values ?? []
+  const idx = rows.findIndex((r) => String(r[0] ?? "").trim() === verificationId)
+  if (idx === -1) return false
+
+  const rowIndex = idx + 2
+  const current = mapEmailVerificationRow(rows[idx], rowIndex)
+  const nextAttempts = updates.attempts ?? current.attempts
+  const nextStatus = updates.status ?? current.status
+  const nextVerifiedAt = updates.verifiedAt ?? current.verifiedAt
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `EmailVerifications!D${rowIndex}:I${rowIndex}`,
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [[
+        nextAttempts,
+        current.maxAttempts,
+        nextStatus,
+        current.lastSentAt,
+        current.expiresAt,
+        nextVerifiedAt,
+      ]],
+    },
+  })
+  return true
 }

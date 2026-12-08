@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { signIn } from "next-auth/react"
@@ -85,6 +85,32 @@ export default function SignupClient() {
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
 
+  // Email OTP verification state
+  const [verificationState, setVerificationState] = useState<
+    "not_verified" | "otp_sent" | "verified" | "otp_expired" | "invalid_otp"
+  >("not_verified")
+  const [otpInput, setOtpInput] = useState("")
+  const [maskedEmail, setMaskedEmail] = useState("")
+  const [verifiedEmail, setVerifiedEmail] = useState("")
+  const [verificationToken, setVerificationToken] = useState("")
+  const [sendingOtp, setSendingOtp] = useState(false)
+  const [verifyingOtp, setVerifyingOtp] = useState(false)
+  const [cooldownSeconds, setCooldownSeconds] = useState(0)
+  const [verificationNote, setVerificationNote] = useState("")
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return
+    const timer = setInterval(() => {
+      setCooldownSeconds((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [cooldownSeconds])
+
+  const isEmailVerified =
+    verificationState === "verified" &&
+    Boolean(verificationToken) &&
+    verifiedEmail === form.email.trim().toLowerCase()
+
   const strength = getPasswordStrength(form.password)
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -93,7 +119,91 @@ export default function SignupClient() {
       ...prev,
       [name]: type === "checkbox" ? checked : value,
     }))
+    if (name === "email") {
+      const normalized = value.trim().toLowerCase()
+      if (normalized !== verifiedEmail) {
+        setVerificationState("not_verified")
+        setVerificationToken("")
+        setVerifiedEmail("")
+        setOtpInput("")
+        setMaskedEmail("")
+        setVerificationNote("")
+      }
+    }
     if (error) setError("")
+  }
+
+  const handleSendOtp = async () => {
+    const cleanEmail = form.email.trim().toLowerCase()
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError("Please enter a valid email address before verifying.")
+      return
+    }
+    setError("")
+    setVerificationNote("")
+    setSendingOtp(true)
+    try {
+      const res = await fetch("/api/auth/verify-email/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        if (data.retryAfterSeconds) {
+          setCooldownSeconds(Number(data.retryAfterSeconds))
+        }
+        setError(data.error || "Unable to send verification OTP.")
+        return
+      }
+      setMaskedEmail(data.maskedEmail || cleanEmail)
+      setCooldownSeconds(data.cooldownSeconds || 60)
+      setOtpInput("")
+      setVerificationState("otp_sent")
+      setVerificationNote(`OTP sent to ${data.maskedEmail || cleanEmail}. Valid for 10 minutes.`)
+    } catch {
+      setError("Network error while sending verification OTP.")
+    } finally {
+      setSendingOtp(false)
+    }
+  }
+
+  const handleVerifyOtp = async () => {
+    const cleanEmail = form.email.trim().toLowerCase()
+    const cleanOtp = otpInput.trim()
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setVerificationState("invalid_otp")
+      setVerificationNote("Please enter the 6-digit verification code.")
+      return
+    }
+    setError("")
+    setVerificationNote("")
+    setVerifyingOtp(true)
+    try {
+      const res = await fetch("/api/auth/verify-email/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, otp: cleanOtp }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        if (data.code === "OTP_EXPIRED") {
+          setVerificationState("otp_expired")
+        } else {
+          setVerificationState("invalid_otp")
+        }
+        setVerificationNote(data.error || "Invalid OTP. Please try again.")
+        return
+      }
+      setVerificationState("verified")
+      setVerifiedEmail(data.verifiedEmail || cleanEmail)
+      setVerificationToken(data.verificationToken || "")
+      setVerificationNote("Email verified successfully.")
+    } catch {
+      setVerificationNote("Network error verifying OTP. Please try again.")
+    } finally {
+      setVerifyingOtp(false)
+    }
   }
 
   const handlePasswordFocus = () => {
@@ -129,6 +239,11 @@ export default function SignupClient() {
       return
     }
 
+    if (!isEmailVerified) {
+      setError("Please verify your email address with an OTP before registering.")
+      return
+    }
+
     if (form.password !== form.confirmPassword) {
       setError("Passwords do not match.")
       return
@@ -147,7 +262,8 @@ export default function SignupClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName: form.fullName,
-          email: form.email,
+          email: verifiedEmail,
+          verificationToken,
           password: form.password,
           confirmPassword: form.confirmPassword,
           terms: form.terms,
@@ -350,31 +466,195 @@ export default function SignupClient() {
               />
             </div>
 
-            {/* Email Address */}
+            {/* Email Address + OTP Verification */}
             <div>
-              <label htmlFor="signup-email" style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#17191C", marginBottom: 6 }}>
-                Email Address <span style={{ color: "#F36B12" }}>*</span>
-              </label>
-              <input
-                id="signup-email"
-                type="email"
-                name="email"
-                autoComplete="email"
-                value={form.email}
-                onChange={handleChange}
-                placeholder="you@example.com"
-                required
-                style={{
-                  width: "100%",
-                  padding: "12px 14px",
-                  borderRadius: 10,
-                  border: "1.5px solid #E5E5E5",
-                  fontSize: 14,
-                  outline: "none",
-                  boxSizing: "border-box",
-                  fontFamily: "inherit",
-                }}
-              />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6, gap: 8, flexWrap: "wrap" }}>
+                <label htmlFor="signup-email" style={{ fontSize: 13, fontWeight: 700, color: "#17191C" }}>
+                  Email Address <span style={{ color: "#F36B12" }}>*</span>
+                </label>
+                {(() => {
+                  const statusMeta =
+                    verificationState === "verified" && isEmailVerified
+                      ? { label: "Verified", bg: "#ECFDF5", color: "#059669", border: "#A7F3D0" }
+                      : verificationState === "otp_sent"
+                      ? { label: "OTP Sent", bg: "#EFF6FF", color: "#2563EB", border: "#BFDBFE" }
+                      : verificationState === "otp_expired"
+                      ? { label: "OTP Expired", bg: "#FEF2F2", color: "#DC2626", border: "#FECACA" }
+                      : verificationState === "invalid_otp"
+                      ? { label: "Invalid OTP", bg: "#FEF2F2", color: "#DC2626", border: "#FECACA" }
+                      : { label: "Email Not Verified", bg: "#FFF7ED", color: "#C2410C", border: "#FED7AA" }
+                  return (
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        padding: "2px 9px",
+                        borderRadius: 9999,
+                        background: statusMeta.bg,
+                        color: statusMeta.color,
+                        border: `1px solid ${statusMeta.border}`,
+                      }}
+                    >
+                      {statusMeta.label}
+                    </span>
+                  )
+                })()}
+              </div>
+
+              <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
+                <input
+                  id="signup-email"
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  value={form.email}
+                  onChange={handleChange}
+                  readOnly={isEmailVerified}
+                  placeholder="you@example.com"
+                  required
+                  style={{
+                    flex: 1,
+                    padding: "12px 14px",
+                    borderRadius: 10,
+                    border: "1.5px solid #E5E5E5",
+                    background: isEmailVerified ? "#F9FAFB" : "#FFFFFF",
+                    fontSize: 14,
+                    outline: "none",
+                    boxSizing: "border-box",
+                    fontFamily: "inherit",
+                  }}
+                />
+                {isEmailVerified ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVerificationState("not_verified")
+                      setVerificationToken("")
+                      setVerifiedEmail("")
+                      setOtpInput("")
+                      setMaskedEmail("")
+                      setVerificationNote("")
+                    }}
+                    style={{
+                      padding: "0 14px",
+                      borderRadius: 10,
+                      border: "1.5px solid #E5E5E5",
+                      background: "#FFFFFF",
+                      color: "#374151",
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    Change
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={sendingOtp || cooldownSeconds > 0}
+                    onClick={handleSendOtp}
+                    style={{
+                      padding: "0 16px",
+                      borderRadius: 10,
+                      border: "none",
+                      background: "#F36B12",
+                      color: "#FFFFFF",
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: sendingOtp || cooldownSeconds > 0 ? "not-allowed" : "pointer",
+                      opacity: sendingOtp || cooldownSeconds > 0 ? 0.65 : 1,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {sendingOtp
+                      ? "Sending…"
+                      : verificationState === "not_verified"
+                      ? "Verify Email"
+                      : cooldownSeconds > 0
+                      ? `Resend (${cooldownSeconds}s)`
+                      : "Resend OTP"}
+                  </button>
+                )}
+              </div>
+
+              {(verificationState === "otp_sent" ||
+                verificationState === "invalid_otp" ||
+                verificationState === "otp_expired") &&
+                !isEmailVerified && (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: 12,
+                      borderRadius: 10,
+                      background: "#F9FAFB",
+                      border: "1px solid #E5E7EB",
+                    }}
+                  >
+                    {maskedEmail && (
+                      <div style={{ fontSize: 12, color: "#4B5563", marginBottom: 8 }}>
+                        Enter the 6-digit OTP sent to <strong>{maskedEmail}</strong>
+                      </div>
+                    )}
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="6-digit OTP"
+                        value={otpInput}
+                        onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        style={{
+                          flex: "1 1 140px",
+                          padding: "9px 12px",
+                          borderRadius: 8,
+                          border: "1.5px solid #D1D5DB",
+                          fontFamily: "monospace",
+                          fontSize: 15,
+                          fontWeight: 700,
+                          letterSpacing: "0.14em",
+                          background: "#FFFFFF",
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={verifyingOtp || otpInput.length !== 6}
+                        onClick={handleVerifyOtp}
+                        style={{
+                          padding: "9px 16px",
+                          borderRadius: 8,
+                          border: "none",
+                          background: "#17191C",
+                          color: "#FFFFFF",
+                          fontSize: 13,
+                          fontWeight: 700,
+                          cursor: verifyingOtp || otpInput.length !== 6 ? "not-allowed" : "pointer",
+                          opacity: verifyingOtp || otpInput.length !== 6 ? 0.6 : 1,
+                        }}
+                      >
+                        {verifyingOtp ? "Verifying…" : "Verify OTP"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              {verificationNote && (
+                <div
+                  style={{
+                    marginTop: 6,
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    color:
+                      verificationState === "verified"
+                        ? "#059669"
+                        : verificationState === "invalid_otp" || verificationState === "otp_expired"
+                        ? "#DC2626"
+                        : "#2563EB",
+                  }}
+                >
+                  {verificationNote}
+                </div>
+              )}
             </div>
 
             {/* Password */}
@@ -582,7 +862,7 @@ export default function SignupClient() {
             {/* Register Button */}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !isEmailVerified}
               style={{
                 width: "100%",
                 padding: "14px",
@@ -592,16 +872,16 @@ export default function SignupClient() {
                 fontWeight: 800,
                 borderRadius: 10,
                 border: "none",
-                cursor: loading ? "not-allowed" : "pointer",
+                cursor: loading || !isEmailVerified ? "not-allowed" : "pointer",
                 boxShadow: "0 4px 14px rgba(243, 107, 18, 0.3)",
                 transition: "all 0.2s",
                 marginTop: 6,
-                opacity: loading ? 0.7 : 1,
+                opacity: loading || !isEmailVerified ? 0.55 : 1,
               }}
-              onMouseEnter={(e) => !loading && (e.currentTarget.style.background = "#D9570A")}
-              onMouseLeave={(e) => !loading && (e.currentTarget.style.background = "#F36B12")}
+              onMouseEnter={(e) => !loading && isEmailVerified && (e.currentTarget.style.background = "#D9570A")}
+              onMouseLeave={(e) => !loading && isEmailVerified && (e.currentTarget.style.background = "#F36B12")}
             >
-              {loading ? "Registering…" : "Register"}
+              {loading ? "Registering…" : isEmailVerified ? "Register" : "Verify Email to Register"}
             </button>
           </form>
 

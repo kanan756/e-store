@@ -775,3 +775,67 @@ export async function sendPersonalCouponEmail(params: {
     return { success: false, error: err?.message || "Failed to send email" }
   }
 }
+
+export async function sendRegistrationOtpEmail(params: {
+  to: string
+  otp: string
+  expiresInMinutes: number
+}): Promise<{ success: boolean; error?: string }> {
+  const fromName = process.env.EMAIL_FROM_NAME ?? "CLASPO"
+  const eOtp = escapeHtml(params.otp)
+  const eMinutes = escapeHtml(String(params.expiresInMinutes))
+
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>CLASPO Email Verification OTP</title></head>
+<body style="margin:0;padding:0;background:#FFF8F3;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#FFF8F3;padding:32px 16px;">
+    <tr><td align="center">
+      <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E5E7EB;">
+        <tr><td style="background:#17191C;padding:28px 32px;text-align:center;">
+          <h1 style="margin:0;color:#FFFFFF;font-size:22px;font-weight:800;">Verify Your Email Address</h1>
+          <p style="margin:8px 0 0;color:#D1D5DB;font-size:13px;">CLASPO Account Registration</p>
+        </td></tr>
+        <tr><td style="padding:32px;color:#17191C;font-size:15px;line-height:1.6;">
+          <p style="margin:0 0 16px;color:#374151;">
+            Use the one-time verification code below to verify your email address and complete your CLASPO registration:
+          </p>
+          <div style="background:#FFF7ED;border:2px dashed #F36B12;border-radius:12px;padding:20px;text-align:center;margin:20px 0;">
+            <div style="font-size:12px;font-weight:700;color:#9A3412;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px;">
+              Verification Code
+            </div>
+            <div style="font-family:monospace;font-size:32px;font-weight:900;color:#17191C;letter-spacing:0.18em;">
+              ${eOtp}
+            </div>
+          </div>
+          <p style="margin:0 0 12px;font-size:13.5px;color:#4B5563;">
+            This OTP expires in <strong>${eMinutes} minutes</strong> and can only be used once.
+          </p>
+          <p style="margin:0;font-size:12.5px;color:#6B7280;">
+            If you did not request this verification code, you can safely ignore this email.
+          </p>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`
+
+  try {
+    if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
+      console.log(`[Email Mock] Registration OTP email queued for ${params.to}`)
+      return { success: true }
+    }
+    await transporter.sendMail({
+      from: `"${fromName}" <${process.env.GMAIL_USER}>`,
+      to: params.to,
+      subject: `CLASPO Email Verification Code`,
+      html,
+    })
+    return { success: true }
+  } catch (err: any) {
+    console.error(`Failed to send registration OTP email to ${params.to}:`, err)
+    return { success: false, error: err?.message || "Failed to send verification email" }
+  }
+}
