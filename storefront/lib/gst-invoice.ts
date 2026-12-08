@@ -130,7 +130,7 @@ export function buildDetailedCalculationRows(invoice: GstInvoiceData): DetailedC
   const walletDiscount = round2(Number(summary.walletDiscount) || 0)
   const couponDiscountPercent = round2(Number(summary.couponDiscountPercent) || 0)
 
-  const grandTotalExpr = `${fmt(summary.totalTaxableValue)} + ${fmt(summary.totalIgst)} + ${fmt(summary.handlingCharges)} = ${fmt(summary.grandTotal)}`
+  const grandTotalExpr = fmt(summary.grandTotal)
 
   return [
     {
@@ -184,6 +184,42 @@ export function buildDetailedCalculationRows(invoice: GstInvoiceData): DetailedC
 
 function round2(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100
+}
+
+function computeFinalPayableGrandTotal(params: {
+  totalTaxable: number
+  totalIgst: number
+  handlingCharges: number
+  walletDiscount: number
+  couponDiscountPercent: number
+  couponDiscountAmount?: number
+  savedOrderTotalAmount?: number
+}): number {
+  const merchandiseAfterProductDiscount = round2(params.totalTaxable + params.totalIgst)
+  const couponAmount =
+    params.couponDiscountAmount != null && Number.isFinite(Number(params.couponDiscountAmount))
+      ? round2(Math.max(0, Number(params.couponDiscountAmount)))
+      : params.couponDiscountPercent > 0
+      ? round2((merchandiseAfterProductDiscount * params.couponDiscountPercent) / 100)
+      : 0
+
+  if (
+    params.savedOrderTotalAmount != null &&
+    Number.isFinite(Number(params.savedOrderTotalAmount)) &&
+    (couponAmount > 0 || params.walletDiscount > 0)
+  ) {
+    return round2(Math.max(0, Number(params.savedOrderTotalAmount)))
+  }
+
+  return round2(
+    Math.max(
+      0,
+      merchandiseAfterProductDiscount -
+        couponAmount +
+        params.handlingCharges -
+        params.walletDiscount
+    )
+  )
 }
 
 export function isIntraStateGujarat(address?: string, pincode?: string): boolean {
@@ -350,7 +386,15 @@ export function buildGstInvoiceFromOrder(
           Number(parsed.summary.couponDiscountPercent ?? order.couponDiscountPercent) || 0
         )
         const couponCode = (parsed.summary.couponCode ?? order.couponCode ?? "").trim() || undefined
-        const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
+        const grandTotal = computeFinalPayableGrandTotal({
+          totalTaxable,
+          totalIgst,
+          handlingCharges,
+          walletDiscount,
+          couponDiscountPercent,
+          couponDiscountAmount: order.couponDiscountAmount,
+          savedOrderTotalAmount: order.totalAmount,
+        })
 
         return {
           ...parsed,
@@ -487,7 +531,15 @@ export function buildGstInvoiceFromOrder(
   const walletDiscount = round2(order.discount || 0)
   const couponDiscountPercent = round2(Number(order.couponDiscountPercent) || 0)
   const couponCode = (order.couponCode || "").trim() || undefined
-  const grandTotal = round2(totalTaxable + totalIgst + handlingCharges)
+  const grandTotal = computeFinalPayableGrandTotal({
+    totalTaxable,
+    totalIgst,
+    handlingCharges,
+    walletDiscount,
+    couponDiscountPercent,
+    couponDiscountAmount: order.couponDiscountAmount,
+    savedOrderTotalAmount: order.totalAmount,
+  })
 
   return {
     calculationVersion: 2,
