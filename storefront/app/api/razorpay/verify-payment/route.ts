@@ -6,6 +6,7 @@ import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import {
   appendOrder,
+  confirmCouponRedemption,
   deductStockForOrder,
   debitCustomerWallet,
   getOrderByPaymentId,
@@ -13,6 +14,7 @@ import {
   getUserByEmail,
   appendOrderStatusHistory,
   logUserActivity,
+  withCouponLock,
   type StockOrderLineInput,
 } from "@/lib/sheets"
 import { getEffectivePricing } from "@/lib/pricing"
@@ -113,19 +115,30 @@ export async function POST(request: Request) {
 
     const orderId = `ORD-${Date.now()}`
 
-    // Verify any wallet deduction from Razorpay's server-side order notes (never trust client walletApplied)
+    // Verify any wallet deduction and coupon details from Razorpay's server-side order notes (never trust client values)
     let serverWalletApplied = 0
+    let serverCouponId = ""
+    let serverCouponCode = ""
+    let serverCouponDiscountPercent = 0
+    let serverCouponDiscountAmount = 0
     const keyId = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY_ID
     if (keyId) {
       try {
         const rzp = new Razorpay({ key_id: keyId, key_secret: keySecret })
         const rzpOrder = await rzp.orders.fetch(razorpay_order_id)
-        const noteWallet = Number((rzpOrder?.notes as any)?.walletApplied || 0)
+        const notes = (rzpOrder?.notes as any) || {}
+        const noteWallet = Number(notes.walletApplied || 0)
         if (Number.isFinite(noteWallet) && noteWallet > 0) {
           serverWalletApplied = Math.round(noteWallet * 100) / 100
         }
+        if (notes.couponCode) {
+          serverCouponId = String(notes.couponId || "").trim()
+          serverCouponCode = String(notes.couponCode || "").trim().toUpperCase()
+          serverCouponDiscountPercent = Number(notes.couponDiscountPercent) || 0
+          serverCouponDiscountAmount = Number(notes.couponDiscountAmount) || 0
+        }
       } catch (rzpErr) {
-        console.error("Failed to fetch Razorpay order notes for wallet check:", rzpErr)
+        console.error("Failed to fetch Razorpay order notes for wallet/coupon check:", rzpErr)
       }
     }
 
@@ -230,7 +243,27 @@ export async function POST(request: Request) {
       shipmentActualWeight: shipmentActualWeight ? Number(shipmentActualWeight) : undefined,
       shipmentChargeableWeight: shipmentChargeableWeight ? Number(shipmentChargeableWeight) : undefined,
       shipmentDimensions: shipmentDimensions || undefined,
+      ...(serverCouponCode
+        ? {
+            couponCode: serverCouponCode,
+            couponDiscountPercent: serverCouponDiscountPercent,
+            couponDiscountAmount: serverCouponDiscountAmount,
+          }
+        : {}),
     })
+
+    if (serverCouponCode) {
+      await withCouponLock(() =>
+        confirmCouponRedemption({
+          couponId: serverCouponId || undefined,
+          couponCode: serverCouponCode,
+          customerEmail: authSession.user!.email!,
+          orderId,
+          discountPercentage: serverCouponDiscountPercent,
+          discountAmount: serverCouponDiscountAmount,
+        })
+      ).catch((err) => console.error("Coupon redemption confirm error:", err))
+    }
 
     // Record order status history
     await appendOrderStatusHistory({

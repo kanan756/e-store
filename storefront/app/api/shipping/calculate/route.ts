@@ -12,9 +12,16 @@
 
 import { NextResponse } from "next/server"
 import { z } from "zod"
-import { getProducts } from "@/lib/sheets"
+import { getServerSession } from "next-auth/next"
+import { authOptions } from "@/lib/auth"
+import { getCouponByCode, getCouponRedemptions, getProducts } from "@/lib/sheets"
 import { getEffectivePricing } from "@/lib/pricing"
 import { isEligibleForFreeShipping } from "@/lib/shipping"
+import {
+  calculateCouponDiscount,
+  normalizeCouponCode,
+  validateCouponForCustomer,
+} from "@/lib/coupons"
 import {
   calculateDelhiveryShippingRate,
   isValidPincode,
@@ -22,6 +29,7 @@ import {
 
 const calculateShippingSchema = z.object({
   pincode: z.string().trim().min(6).max(6),
+  couponCode: z.string().trim().optional(),
   items: z
     .array(
       z.object({
@@ -56,7 +64,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const { pincode, items } = parsed.data
+    const { pincode, couponCode, items } = parsed.data
 
     if (!isValidPincode(pincode)) {
       return NextResponse.json(
@@ -131,7 +139,33 @@ export async function POST(request: Request) {
       merchandiseSubtotal += sellingPrice * item.quantity
     }
 
-    const freeShipping = isEligibleForFreeShipping(merchandiseSubtotal)
+    let effectiveSubtotalForShipping = merchandiseSubtotal
+    if (couponCode) {
+      const authSession = await getServerSession(authOptions).catch(() => null)
+      if (authSession?.user?.email) {
+        const cleanCode = normalizeCouponCode(couponCode)
+        const coupon = await getCouponByCode(cleanCode).catch(() => null)
+        if (coupon) {
+          const redemptions = await getCouponRedemptions({
+            couponId: coupon.couponId,
+            customerEmail: authSession.user.email.toLowerCase(),
+          }).catch(() => [])
+          const validation = validateCouponForCustomer({
+            coupon,
+            customerEmail: authSession.user.email.toLowerCase(),
+            redemptions,
+          })
+          if (validation.valid) {
+            effectiveSubtotalForShipping = calculateCouponDiscount(
+              merchandiseSubtotal,
+              validation.coupon.discountPercentage
+            ).discountedSubtotal
+          }
+        }
+      }
+    }
+
+    const freeShipping = isEligibleForFreeShipping(effectiveSubtotalForShipping)
 
     // Calculate shipping rate using Delhivery shipping service
     const rateResult = await calculateDelhiveryShippingRate({

@@ -7,7 +7,7 @@
 import { NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { getProductManagerSession } from "@/lib/pm-auth"
-import { acceptOrder, getAllOrders } from "@/lib/sheets"
+import { acceptOrder, confirmCouponRedemption, getAllOrders, withCouponLock } from "@/lib/sheets"
 
 export async function POST(
   _request: Request,
@@ -53,6 +53,18 @@ export async function POST(
       { error: result.error || "Failed to accept order" },
       { status: 500 }
     )
+  }
+
+  if (order.couponCode && order.email) {
+    await withCouponLock(() =>
+      confirmCouponRedemption({
+        couponCode: order.couponCode!,
+        customerEmail: order.email,
+        orderId: order.orderId,
+        discountPercentage: order.couponDiscountPercent || 0,
+        discountAmount: order.couponDiscountAmount || 0,
+      })
+    ).catch(() => {})
   }
 
   revalidatePath("/secure-product-manager/orders")

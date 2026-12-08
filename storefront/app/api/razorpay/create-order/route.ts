@@ -15,10 +15,19 @@ import {
   appendOrderStatusHistory,
   deductStockForOrder,
   debitCustomerWallet,
+  getCouponByCode,
+  getCouponRedemptions,
   getCustomerWalletSummary,
   getProducts,
   logUserActivity,
+  reserveCouponRedemption,
+  withCouponLock,
 } from "@/lib/sheets"
+import {
+  calculateCouponDiscount,
+  normalizeCouponCode,
+  validateCouponForCustomer,
+} from "@/lib/coupons"
 import { generateInvoiceToken } from "@/lib/invoice-token"
 import { isValidGstin, sanitizeGstin } from "@/lib/gst-invoice"
 
@@ -60,6 +69,7 @@ const razorpayOrderSchema = z.object({
   checkoutSource: z.enum(["direct", "cart"]).optional().default("cart"),
   useWallet: z.boolean().optional().default(false),
   walletAmountRequested: z.number().min(0).optional(),
+  couponCode: z.string().trim().optional(),
 })
 
 export async function POST(request: Request) {
@@ -103,6 +113,7 @@ export async function POST(request: Request) {
       checkoutSource,
       useWallet,
       walletAmountRequested,
+      couponCode: rawCouponCode,
     } = parsed.data
 
     const customerGstin = sanitizeGstin(rawCustomerGstin)
@@ -316,9 +327,60 @@ export async function POST(request: Request) {
       )
     }
 
-    const isFree = isEligibleForFreeShipping(serverAmount)
+    let appliedCoupon: {
+      couponId: string
+      couponCode: string
+      discountPercentage: number
+      discountAmount: number
+    } | null = null
+
+    let discountedSubtotal = serverAmount
+    if (rawCouponCode) {
+      const cleanCode = normalizeCouponCode(rawCouponCode)
+      const couponCheck = await withCouponLock(async () => {
+        const coupon = await getCouponByCode(cleanCode)
+        const redemptions = coupon
+          ? await getCouponRedemptions({
+              couponId: coupon.couponId,
+              customerEmail: verifiedEmail,
+            })
+          : []
+        const validation = validateCouponForCustomer({
+          coupon,
+          customerEmail: verifiedEmail,
+          redemptions,
+        })
+        if (!validation.valid) {
+          return { ok: false as const, error: validation.error, code: validation.code }
+        }
+        const calc = calculateCouponDiscount(serverAmount, validation.coupon.discountPercentage)
+        return {
+          ok: true as const,
+          coupon: validation.coupon,
+          discountAmount: calc.discountAmount,
+          discountedSubtotal: calc.discountedSubtotal,
+        }
+      })
+
+      if (!couponCheck.ok) {
+        return NextResponse.json(
+          { error: couponCheck.error, code: couponCheck.code },
+          { status: 400 }
+        )
+      }
+
+      appliedCoupon = {
+        couponId: couponCheck.coupon.couponId,
+        couponCode: couponCheck.coupon.couponCode,
+        discountPercentage: couponCheck.coupon.discountPercentage,
+        discountAmount: couponCheck.discountAmount,
+      }
+      discountedSubtotal = couponCheck.discountedSubtotal
+    }
+
+    const isFree = isEligibleForFreeShipping(discountedSubtotal)
     const shippingAmount = isFree ? 0 : (shippingCalc.shippingCharge ?? 0)
-    const grossTotalInr = Math.round((serverAmount + shippingAmount) * 100) / 100
+    const grossTotalInr = Math.round((discountedSubtotal + shippingAmount) * 100) / 100
 
     let walletApplied = 0
     if (useWallet) {
@@ -350,6 +412,23 @@ export async function POST(request: Request) {
     if (totalAmountInr === 0 && walletApplied > 0) {
       const orderId = `ORD-${Date.now()}`
       const walletPayId = `WALLET-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+
+      if (appliedCoupon) {
+        const reserveRes = await withCouponLock(() =>
+          reserveCouponRedemption({
+            couponId: appliedCoupon!.couponId,
+            couponCode: appliedCoupon!.couponCode,
+            customerEmail: verifiedEmail,
+            orderId,
+            discountPercentage: appliedCoupon!.discountPercentage,
+            discountAmount: appliedCoupon!.discountAmount,
+            markUsedImmediately: true,
+          })
+        )
+        if (!reserveRes.ok) {
+          return NextResponse.json({ error: reserveRes.error }, { status: 400 })
+        }
+      }
 
       await debitCustomerWallet({
         customerId: verifiedUserId || verifiedEmail,
@@ -432,6 +511,13 @@ export async function POST(request: Request) {
         shipmentDimensions: shippingCalc.dimensions
           ? `${shippingCalc.dimensions.length}x${shippingCalc.dimensions.width}x${shippingCalc.dimensions.height} cm`
           : undefined,
+        ...(appliedCoupon
+          ? {
+              couponCode: appliedCoupon.couponCode,
+              couponDiscountPercent: appliedCoupon.discountPercentage,
+              couponDiscountAmount: appliedCoupon.discountAmount,
+            }
+          : {}),
       })
 
       await appendOrderStatusHistory({
@@ -483,8 +569,33 @@ export async function POST(request: Request) {
         shippingCharge: shippingAmount.toString(),
         walletApplied: walletApplied.toString(),
         ...(customerGstin ? { customerGstin } : {}),
+        ...(appliedCoupon
+          ? {
+              couponId: appliedCoupon.couponId,
+              couponCode: appliedCoupon.couponCode,
+              couponDiscountPercent: appliedCoupon.discountPercentage.toString(),
+              couponDiscountAmount: appliedCoupon.discountAmount.toString(),
+            }
+          : {}),
       },
     })
+
+    if (appliedCoupon) {
+      const reserveRes = await withCouponLock(() =>
+        reserveCouponRedemption({
+          couponId: appliedCoupon!.couponId,
+          couponCode: appliedCoupon!.couponCode,
+          customerEmail: verifiedEmail,
+          orderId: order.id,
+          discountPercentage: appliedCoupon!.discountPercentage,
+          discountAmount: appliedCoupon!.discountAmount,
+          markUsedImmediately: false,
+        })
+      )
+      if (!reserveRes.ok) {
+        return NextResponse.json({ error: reserveRes.error }, { status: 400 })
+      }
+    }
 
     return NextResponse.json({
       orderId: order.id,
@@ -508,6 +619,13 @@ export async function POST(request: Request) {
         shippingCharge: shippingAmount,
         walletApplied,
         totalAmount: totalAmountInr,
+        ...(appliedCoupon
+          ? {
+              couponCode: appliedCoupon.couponCode,
+              couponDiscountPercent: appliedCoupon.discountPercentage,
+              couponDiscountAmount: appliedCoupon.discountAmount,
+            }
+          : {}),
         orderItems: resolvedOrderItems,
         productSummary: productSummaryParts.join(", ").substring(0, 500),
         shippingProvider: shippingCalc.shippingProvider || "Delhivery",

@@ -181,6 +181,34 @@ export const REQUIRED_SHEETS = {
     "billingAddress",
     "invoiceSnapshot",
     "customerGstin",
+    "couponCode",
+    "couponDiscountPercent",
+    "couponDiscountAmount",
+  ],
+  Coupons: [
+    "CouponID",
+    "CouponCode",
+    "DiscountPercentage",
+    "ValidFrom",
+    "ValidTill",
+    "BannerImageURL",
+    "BannerImagePublicID",
+    "IsPublished",
+    "IsEnabled",
+    "CreatedAt",
+    "UpdatedAt",
+  ],
+  CouponRedemptions: [
+    "RedemptionID",
+    "CouponID",
+    "CouponCode",
+    "CustomerEmail",
+    "OrderID",
+    "DiscountPercentage",
+    "DiscountAmount",
+    "RedemptionStatus",
+    "CreatedAt",
+    "ConfirmedAt",
   ],
   ShipmentEvents: [
     "eventId",
@@ -455,6 +483,36 @@ export interface Order {
   // Optional coupon fields (if saved on order)
   couponCode?: string
   couponDiscountPercent?: number
+  couponDiscountAmount?: number
+}
+
+export interface CouponRecord {
+  rowIndex?: number
+  couponId: string
+  couponCode: string
+  discountPercentage: number
+  validFrom: string
+  validTill: string
+  bannerImageUrl: string
+  bannerImagePublicId: string
+  isPublished: boolean
+  isEnabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CouponRedemptionRecord {
+  rowIndex?: number
+  redemptionId: string
+  couponId: string
+  couponCode: string
+  customerEmail: string
+  orderId: string
+  discountPercentage: number
+  discountAmount: number
+  redemptionStatus: "Reserved" | "Used" | "Released"
+  createdAt: string
+  confirmedAt: string
 }
 
 export interface ShipmentEventRecord {
@@ -1508,6 +1566,7 @@ export async function appendOrder(orderData: {
   // Optional coupon fields (if saved on order)
   couponCode?: string
   couponDiscountPercent?: number
+  couponDiscountAmount?: number
 }): Promise<string> {
   const orderId = orderData.orderId || `ORD-${Date.now()}`
   const orderNumber = orderData.orderNumber || `CLS-${Date.now().toString().slice(-6)}`
@@ -1637,7 +1696,7 @@ export async function appendOrder(orderData: {
 
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: "Orders!A:BA",
+    range: "Orders!A:BD",
     valueInputOption: "RAW",
     requestBody: {
       values: [
@@ -1695,6 +1754,9 @@ export async function appendOrder(orderData: {
           resolvedBillingAddress,
           resolvedInvoiceSnapshot,
           orderData.customerGstin || "",
+          orderData.couponCode || "",
+          orderData.couponDiscountPercent != null ? orderData.couponDiscountPercent : "",
+          orderData.couponDiscountAmount != null ? orderData.couponDiscountAmount : "",
         ],
       ],
     },
@@ -1789,6 +1851,9 @@ function mapOrderRow(r: any[], rowIndex: number): Order {
     billingAddress: r[50] ?? "",
     invoiceSnapshot: r[51] ?? "",
     customerGstin: r[52] ?? "",
+    couponCode: (r[53] ?? "").trim() || undefined,
+    couponDiscountPercent: r[54] !== undefined && r[54] !== "" ? Number(r[54]) : undefined,
+    couponDiscountAmount: r[55] !== undefined && r[55] !== "" ? Number(r[55]) : undefined,
   }
 }
 
@@ -1806,7 +1871,7 @@ export const getOrdersByEmail = withTTL(async (email: string): Promise<Order[]> 
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:BA",
+      range: "Orders!A2:BD",
     })
 
     const rows = res.data.values ?? []
@@ -1832,7 +1897,7 @@ export const getOrdersByUserId = withTTL(async (userId: string): Promise<Order[]
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:BA",
+      range: "Orders!A2:BD",
     })
 
     const rows = res.data.values ?? []
@@ -1858,7 +1923,7 @@ export const getAllOrders = withTTL(async (): Promise<Order[]> => {
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Orders!A2:BA",
+      range: "Orders!A2:BD",
     })
 
     const rows = res.data.values ?? []
@@ -5168,7 +5233,7 @@ export async function getPaginatedOrdersFromSheet(
 ): Promise<{ orders: Order[]; pagination: PaginationMeta }> {
   const { items, pagination } = await fetchSheetPageNewestFirst({
     sheetName: "Orders",
-    lastCol: "AV",
+    lastCol: "BD",
     page,
     limit,
     mapRow: (r, rowIndex) => {
@@ -5204,6 +5269,420 @@ export async function getOrderStatusCountsFromSheet(): Promise<Record<string, nu
     console.error("Failed to read order status counts:", err)
     return {}
   }
+}
+
+// ── Coupon Management & Redemptions (Google Sheets) ─────────────────────────
+let couponLockChain: Promise<void> = Promise.resolve()
+export async function withCouponLock<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void
+  const prev = couponLockChain
+  couponLockChain = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+  }
+}
+
+function parseSheetBool(val: unknown): boolean {
+  const s = String(val ?? "").trim().toLowerCase()
+  return s === "true" || s === "1" || s === "yes"
+}
+
+function mapCouponRow(r: any[], rowIndex: number): CouponRecord {
+  return {
+    rowIndex,
+    couponId: String(r[0] ?? "").trim(),
+    couponCode: String(r[1] ?? "").trim().toUpperCase(),
+    discountPercentage: Number(r[2]) || 0,
+    validFrom: String(r[3] ?? "").trim(),
+    validTill: String(r[4] ?? "").trim(),
+    bannerImageUrl: String(r[5] ?? "").trim(),
+    bannerImagePublicId: String(r[6] ?? "").trim(),
+    isPublished: parseSheetBool(r[7]),
+    isEnabled: parseSheetBool(r[8]),
+    createdAt: String(r[9] ?? "").trim(),
+    updatedAt: String(r[10] ?? "").trim(),
+  }
+}
+
+export async function getAllCoupons(): Promise<CouponRecord[]> {
+  if (!isSheetsConfigured()) return []
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "Coupons!A2:K",
+    })
+    const rows = res.data.values ?? []
+    return rows
+      .map((r, i) => mapCouponRow(r, i + 2))
+      .filter((c) => Boolean(c.couponId && c.couponCode))
+  } catch (err) {
+    console.error("Failed to fetch coupons:", err)
+    return []
+  }
+}
+
+export async function getCouponById(couponId: string): Promise<CouponRecord | null> {
+  const all = await getAllCoupons()
+  return all.find((c) => c.couponId === couponId) ?? null
+}
+
+export async function getCouponByCode(code: string): Promise<CouponRecord | null> {
+  const clean = code.trim().toUpperCase()
+  if (!clean) return null
+  const all = await getAllCoupons()
+  return all.find((c) => c.couponCode.toUpperCase() === clean) ?? null
+}
+
+export async function createCoupon(
+  input: Omit<CouponRecord, "rowIndex" | "createdAt" | "updatedAt">
+): Promise<CouponRecord> {
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+  await ensureAllSheetsInitialized()
+  const now = new Date().toISOString()
+  const record: CouponRecord = {
+    ...input,
+    couponCode: input.couponCode.trim().toUpperCase(),
+    createdAt: now,
+    updatedAt: now,
+  }
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "Coupons!A:K",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          record.couponId,
+          record.couponCode,
+          record.discountPercentage,
+          record.validFrom,
+          record.validTill,
+          record.bannerImageUrl,
+          record.bannerImagePublicId,
+          record.isPublished ? "TRUE" : "FALSE",
+          record.isEnabled ? "TRUE" : "FALSE",
+          record.createdAt,
+          record.updatedAt,
+        ],
+      ],
+    },
+  })
+  return record
+}
+
+export async function updateCoupon(
+  couponId: string,
+  updates: Partial<Omit<CouponRecord, "rowIndex" | "couponId" | "createdAt">>
+): Promise<CouponRecord | null> {
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+  await ensureAllSheetsInitialized()
+  const existing = await getCouponById(couponId)
+  if (!existing || !existing.rowIndex) return null
+
+  const now = new Date().toISOString()
+  const updated: CouponRecord = {
+    ...existing,
+    ...updates,
+    couponCode: (updates.couponCode ?? existing.couponCode).trim().toUpperCase(),
+    updatedAt: now,
+  }
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `Coupons!A${existing.rowIndex}:K${existing.rowIndex}`,
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          updated.couponId,
+          updated.couponCode,
+          updated.discountPercentage,
+          updated.validFrom,
+          updated.validTill,
+          updated.bannerImageUrl,
+          updated.bannerImagePublicId,
+          updated.isPublished ? "TRUE" : "FALSE",
+          updated.isEnabled ? "TRUE" : "FALSE",
+          updated.createdAt,
+          updated.updatedAt,
+        ],
+      ],
+    },
+  })
+  return updated
+}
+
+function mapCouponRedemptionRow(r: any[], rowIndex: number): CouponRedemptionRecord {
+  const rawStatus = String(r[7] ?? "Reserved").trim()
+  const redemptionStatus: "Reserved" | "Used" | "Released" =
+    rawStatus === "Used" || rawStatus === "Released" ? rawStatus : "Reserved"
+  return {
+    rowIndex,
+    redemptionId: String(r[0] ?? "").trim(),
+    couponId: String(r[1] ?? "").trim(),
+    couponCode: String(r[2] ?? "").trim().toUpperCase(),
+    customerEmail: String(r[3] ?? "").trim().toLowerCase(),
+    orderId: String(r[4] ?? "").trim(),
+    discountPercentage: Number(r[5]) || 0,
+    discountAmount: Number(r[6]) || 0,
+    redemptionStatus,
+    createdAt: String(r[8] ?? "").trim(),
+    confirmedAt: String(r[9] ?? "").trim(),
+  }
+}
+
+export async function getCouponRedemptions(filters?: {
+  couponId?: string
+  couponCode?: string
+  customerEmail?: string
+  orderId?: string
+}): Promise<CouponRedemptionRecord[]> {
+  if (!isSheetsConfigured()) return []
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "CouponRedemptions!A2:J",
+    })
+    const rows = res.data.values ?? []
+    let items = rows
+      .map((r, i) => mapCouponRedemptionRow(r, i + 2))
+      .filter((item) => Boolean(item.redemptionId))
+
+    if (filters?.couponId) {
+      items = items.filter((item) => item.couponId === filters.couponId)
+    }
+    if (filters?.couponCode) {
+      const code = filters.couponCode.trim().toUpperCase()
+      items = items.filter((item) => item.couponCode === code)
+    }
+    if (filters?.customerEmail) {
+      const email = filters.customerEmail.trim().toLowerCase()
+      items = items.filter((item) => item.customerEmail === email)
+    }
+    if (filters?.orderId) {
+      items = items.filter((item) => item.orderId === filters.orderId)
+    }
+    return items
+  } catch (err) {
+    console.error("Failed to fetch coupon redemptions:", err)
+    return []
+  }
+}
+
+export async function reserveCouponRedemption(params: {
+  couponId: string
+  couponCode: string
+  customerEmail: string
+  orderId: string
+  discountPercentage: number
+  discountAmount: number
+  markUsedImmediately?: boolean
+}): Promise<{ ok: true; redemptionId: string } | { ok: false; error: string }> {
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+  const cleanEmail = params.customerEmail.trim().toLowerCase()
+  const cleanCode = params.couponCode.trim().toUpperCase()
+  const existing = await getCouponRedemptions({
+    couponId: params.couponId,
+    customerEmail: cleanEmail,
+  })
+
+  if (existing.some((r) => r.redemptionStatus === "Used")) {
+    return { ok: false, error: "You have already used this coupon." }
+  }
+
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const now = new Date().toISOString()
+  const status = params.markUsedImmediately ? "Used" : "Reserved"
+  const confirmedAt = params.markUsedImmediately ? now : ""
+
+  // Reuse an existing Reserved/Released row for this customer+coupon to avoid cluttering sheet on retries
+  const reusable = existing.find((r) => r.redemptionStatus !== "Used" && r.rowIndex)
+  if (reusable && reusable.rowIndex) {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `CouponRedemptions!A${reusable.rowIndex}:J${reusable.rowIndex}`,
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [
+          [
+            reusable.redemptionId,
+            params.couponId,
+            cleanCode,
+            cleanEmail,
+            params.orderId,
+            params.discountPercentage,
+            params.discountAmount,
+            status,
+            now,
+            confirmedAt,
+          ],
+        ],
+      },
+    })
+    return { ok: true, redemptionId: reusable.redemptionId }
+  }
+
+  const redemptionId = `RED-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "CouponRedemptions!A:J",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          redemptionId,
+          params.couponId,
+          cleanCode,
+          cleanEmail,
+          params.orderId,
+          params.discountPercentage,
+          params.discountAmount,
+          status,
+          now,
+          confirmedAt,
+        ],
+      ],
+    },
+  })
+  return { ok: true, redemptionId }
+}
+
+export async function confirmCouponRedemption(params: {
+  couponCode: string
+  customerEmail: string
+  orderId: string
+  discountPercentage: number
+  discountAmount: number
+  couponId?: string
+}): Promise<void> {
+  if (!isSheetsConfigured()) return
+  const cleanEmail = params.customerEmail.trim().toLowerCase()
+  const cleanCode = params.couponCode.trim().toUpperCase()
+  if (!cleanEmail || !cleanCode) return
+
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const now = new Date().toISOString()
+
+  const existing = await getCouponRedemptions({
+    couponCode: cleanCode,
+    customerEmail: cleanEmail,
+  })
+
+  // Idempotent if already marked Used for this order
+  if (existing.some((r) => r.redemptionStatus === "Used")) {
+    return
+  }
+
+  const target = existing.find((r) => r.rowIndex)
+  if (target && target.rowIndex) {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `CouponRedemptions!E${target.rowIndex}:J${target.rowIndex}`,
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [
+          [
+            params.orderId,
+            params.discountPercentage,
+            params.discountAmount,
+            "Used",
+            target.createdAt || now,
+            now,
+          ],
+        ],
+      },
+    })
+    return
+  }
+
+  const coupon = params.couponId ? null : await getCouponByCode(cleanCode)
+  const resolvedCouponId = params.couponId || coupon?.couponId || ""
+  const redemptionId = `RED-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "CouponRedemptions!A:J",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          redemptionId,
+          resolvedCouponId,
+          cleanCode,
+          cleanEmail,
+          params.orderId,
+          params.discountPercentage,
+          params.discountAmount,
+          "Used",
+          now,
+          now,
+        ],
+      ],
+    },
+  })
+}
+
+export async function releaseCouponRedemption(params: {
+  couponCode: string
+  customerEmail: string
+  orderId?: string
+}): Promise<void> {
+  if (!isSheetsConfigured()) return
+  const cleanEmail = params.customerEmail.trim().toLowerCase()
+  const cleanCode = params.couponCode.trim().toUpperCase()
+  if (!cleanEmail || !cleanCode) return
+
+  const existing = await getCouponRedemptions({
+    couponCode: cleanCode,
+    customerEmail: cleanEmail,
+  })
+  const target = existing.find(
+    (r) =>
+      r.redemptionStatus === "Reserved" &&
+      r.rowIndex &&
+      (!params.orderId || r.orderId === params.orderId)
+  )
+  if (!target || !target.rowIndex) return
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `CouponRedemptions!H${target.rowIndex}`,
+    valueInputOption: "RAW",
+    requestBody: { values: [["Released"]] },
+  })
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────

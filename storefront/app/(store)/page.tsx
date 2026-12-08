@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
-import { getProducts, getBlogs } from "@/lib/sheets"
+import { getProducts, getBlogs, getAllCoupons } from "@/lib/sheets"
+import { selectActivePublishedCoupon } from "@/lib/coupons"
 import Hero from "@/components/Hero"
 import ShoppingPlatforms from "@/components/ShoppingPlatforms"
 import FeaturedProducts from "@/components/FeaturedProducts"
@@ -27,17 +28,29 @@ export const metadata: Metadata = {
 export const revalidate = 60
 
 export default async function HomePage() {
-  const [products, blogs] = await Promise.all([
+  const [products, blogs, coupons] = await Promise.all([
     getProducts().catch(() => []),
     getBlogs(true).catch(() => []),
+    getAllCoupons().catch(() => []),
   ])
+
+  const active = selectActivePublishedCoupon(coupons)
+  const activeCoupon = active
+    ? {
+        couponCode: active.couponCode,
+        discountPercentage: active.discountPercentage,
+        validFrom: active.validFrom,
+        validTill: active.validTill,
+        bannerImageUrl: active.bannerImageUrl,
+      }
+    : null
 
   return (
     <>
       <FreeShippingBanner variant="floating" />
 
       {/* 1. Hero Section */}
-      <Hero />
+      <Hero activeCoupon={activeCoupon} />
 
       {/* 2. Shop Your Way - Multi-Platform Ordering (Flipkart, Amazon, Instagram, WhatsApp) */}
       <ShoppingPlatforms />
