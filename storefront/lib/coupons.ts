@@ -1,8 +1,15 @@
-import type { CouponRecord, CouponRedemptionRecord } from "@/lib/sheets"
+import type {
+  CouponRecipientRecord,
+  CouponRecord,
+  CouponRedemptionRecord,
+} from "@/lib/sheets"
 
 export const COUPON_TIMEZONE = "Asia/Kolkata"
 const COUPON_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 export const COUPON_CODE_LENGTH = 9
+export type CouponDistributionType = "Public" | "Personal"
+export const DEFAULT_MAX_COUPON_RECIPIENTS = 50
+export const PROVIDER_MAX_COUPON_RECIPIENTS = 100
 
 export type CouponStatus = "Scheduled" | "Active" | "Expired" | "Disabled"
 
@@ -118,13 +125,13 @@ export function formatBannerDateTimeIst(isoStr: string): string {
 
 /**
  * Formats the coupon banner validity range:
- * "Valid thru WED 09 DEC 2026, 14:30 to FRI 18 DEC 2026, 23:59 ||IST"
+ * "Valid thru WED 09 DEC 2026, 14:30 to FRI 18 DEC 2026, 23:59 IST"
  */
 export function formatBannerValidityRange(validFromIso: string, validTillIso: string): string {
   const start = formatBannerDateTimeIst(validFromIso)
   const end = formatBannerDateTimeIst(validTillIso)
   if (!start || !end) return ""
-  return `Valid thru ${start} to ${end} ||IST`
+  return `Valid thru ${start} to ${end} IST`
 }
 
 export function getCouponStatus(
@@ -149,6 +156,7 @@ export function selectActivePublishedCoupon(
 ): CouponRecord | null {
   const eligible = coupons.filter(
     (c) =>
+      c.distributionType !== "Personal" &&
       c.isPublished &&
       c.isEnabled &&
       Boolean(c.bannerImageUrl) &&
@@ -188,9 +196,10 @@ export function validateCouponForCustomer(params: {
   coupon: CouponRecord | null
   customerEmail: string
   redemptions: CouponRedemptionRecord[]
+  recipients?: CouponRecipientRecord[]
   nowMs?: number
 }): CouponValidationResult {
-  const { coupon, customerEmail, redemptions, nowMs = Date.now() } = params
+  const { coupon, customerEmail, redemptions, recipients = [], nowMs = Date.now() } = params
 
   if (!coupon) {
     return { valid: false, error: "Invalid coupon code.", code: "INVALID_CODE" }
@@ -224,6 +233,25 @@ export function validateCouponForCustomer(params: {
   }
 
   const cleanEmail = customerEmail.trim().toLowerCase()
+
+  if (coupon.distributionType === "Personal") {
+    const invited = recipients.find(
+      (r) =>
+        r.couponId === coupon.couponId &&
+        r.customerEmail.trim().toLowerCase() === cleanEmail
+    )
+    if (!invited) {
+      return {
+        valid: false,
+        error: "This personal coupon is not valid for your account.",
+        code: "NOT_INVITED",
+      }
+    }
+    if (invited.redemptionStatus === "Redeemed") {
+      return { valid: false, error: "You have already used this coupon.", code: "ALREADY_USED" }
+    }
+  }
+
   const alreadyUsed = redemptions.some(
     (r) =>
       r.couponId === coupon.couponId &&

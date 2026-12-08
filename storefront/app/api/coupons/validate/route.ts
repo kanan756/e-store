@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
-import { getCouponByCode, getCouponRedemptions } from "@/lib/sheets"
+import { getCouponByCode, getCouponRecipients, getCouponRedemptions } from "@/lib/sheets"
 import {
   calculateCouponDiscount,
   normalizeCouponCode,
@@ -37,17 +37,26 @@ export async function POST(request: Request) {
     const verifiedEmail = authSession.user.email.toLowerCase()
 
     const coupon = await getCouponByCode(code)
-    const redemptions = coupon
-      ? await getCouponRedemptions({
-          couponId: coupon.couponId,
-          customerEmail: verifiedEmail,
-        })
-      : []
+    const [redemptions, recipients] = coupon
+      ? await Promise.all([
+          getCouponRedemptions({
+            couponId: coupon.couponId,
+            customerEmail: verifiedEmail,
+          }),
+          coupon.distributionType === "Personal"
+            ? getCouponRecipients({
+                couponId: coupon.couponId,
+                customerEmail: verifiedEmail,
+              })
+            : Promise.resolve([]),
+        ])
+      : [[], []]
 
     const validation = validateCouponForCustomer({
       coupon,
       customerEmail: verifiedEmail,
       redemptions,
+      recipients,
     })
 
     if (!validation.valid) {

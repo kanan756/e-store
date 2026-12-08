@@ -16,6 +16,7 @@ import {
   deductStockForOrder,
   debitCustomerWallet,
   getCouponByCode,
+  getCouponRecipients,
   getCouponRedemptions,
   getCustomerWalletSummary,
   getProducts,
@@ -339,16 +340,25 @@ export async function POST(request: Request) {
       const cleanCode = normalizeCouponCode(rawCouponCode)
       const couponCheck = await withCouponLock(async () => {
         const coupon = await getCouponByCode(cleanCode)
-        const redemptions = coupon
-          ? await getCouponRedemptions({
-              couponId: coupon.couponId,
-              customerEmail: verifiedEmail,
-            })
-          : []
+        const [redemptions, recipients] = coupon
+          ? await Promise.all([
+              getCouponRedemptions({
+                couponId: coupon.couponId,
+                customerEmail: verifiedEmail,
+              }),
+              coupon.distributionType === "Personal"
+                ? getCouponRecipients({
+                    couponId: coupon.couponId,
+                    customerEmail: verifiedEmail,
+                  })
+                : Promise.resolve([]),
+            ])
+          : [[], []]
         const validation = validateCouponForCustomer({
           coupon,
           customerEmail: verifiedEmail,
           redemptions,
+          recipients,
         })
         if (!validation.valid) {
           return { ok: false as const, error: validation.error, code: validation.code }

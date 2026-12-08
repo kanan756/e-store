@@ -3,15 +3,20 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import Image from "next/image"
 import {
+  DEFAULT_MAX_COUPON_RECIPIENTS,
+  PROVIDER_MAX_COUPON_RECIPIENTS,
   formatIstDisplay,
   isoToIstDateAndTime,
   istDateTimeToIso,
+  type CouponDistributionType,
   type CouponStatus,
 } from "@/lib/coupons"
 
 interface PmCoupon {
   couponId: string
   couponCode: string
+  distributionType: CouponDistributionType
+  maxRecipients: number
   discountPercentage: number
   validFrom: string
   validTill: string
@@ -23,6 +28,35 @@ interface PmCoupon {
   updatedAt: string
   status: CouponStatus
   usedCount?: number
+  totalInvited?: number
+  emailsSent?: number
+  emailsFailed?: number
+  emailsPending?: number
+  couponsRedeemed?: number
+  couponsUnused?: number
+}
+
+interface RecipientRow {
+  recipientId: string
+  couponId: string
+  couponCode: string
+  customerEmail: string
+  emailStatus: "Pending" | "Sent" | "Failed"
+  sentAt: string
+  redemptionStatus: "Unused" | "Redeemed"
+  orderId: string
+  redeemedAt: string
+  createdAt: string
+}
+
+interface CheckResult {
+  validRegistered: string[]
+  unregistered: string[]
+  invalidFormat: string[]
+  alreadyInvited: string[]
+  duplicatesRemoved: number
+  currentInvitedCount: number
+  maxRecipients: number
 }
 
 const STATUS_BADGE: Record<CouponStatus, { bg: string; color: string; border: string }> = {
@@ -44,6 +78,8 @@ export default function CouponsClient() {
   const [showForm, setShowForm] = useState(false)
   const [editingCoupon, setEditingCoupon] = useState<PmCoupon | null>(null)
   const [couponCode, setCouponCode] = useState("")
+  const [distributionType, setDistributionType] = useState<CouponDistributionType>("Public")
+  const [maxRecipients, setMaxRecipients] = useState(String(DEFAULT_MAX_COUPON_RECIPIENTS))
   const [generatingCode, setGeneratingCode] = useState(false)
   const [discountPercentage, setDiscountPercentage] = useState("")
   const [validFromDate, setValidFromDate] = useState("")
@@ -56,6 +92,18 @@ export default function CouponsClient() {
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState("")
   const [togglingId, setTogglingId] = useState<string | null>(null)
+
+  // Recipient management state
+  const [activeRecipientCoupon, setActiveRecipientCoupon] = useState<PmCoupon | null>(null)
+  const [recipients, setRecipients] = useState<RecipientRow[]>([])
+  const [recipientsLoading, setRecipientsLoading] = useState(false)
+  const [rawEmailsInput, setRawEmailsInput] = useState("")
+  const [checkingEmails, setCheckingEmails] = useState(false)
+  const [checkResult, setCheckResult] = useState<CheckResult | null>(null)
+  const [addingRecipients, setAddingRecipients] = useState(false)
+  const [sendingEmails, setSendingEmails] = useState(false)
+  const [recipientError, setRecipientError] = useState("")
+  const [sendSummary, setSendSummary] = useState("")
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -103,9 +151,35 @@ export default function CouponsClient() {
     }
   }, [])
 
+  const loadRecipients = useCallback(async (coupon: PmCoupon) => {
+    setActiveRecipientCoupon(coupon)
+    setRecipientsLoading(true)
+    setRecipientError("")
+    setSendSummary("")
+    setCheckResult(null)
+    try {
+      const res = await fetch(
+        `/api/product-manager/coupons/${encodeURIComponent(coupon.couponId)}/recipients`,
+        { cache: "no-store" }
+      )
+      const data = await res.json()
+      if (!res.ok) {
+        setRecipientError(data.error || "Failed to load recipients.")
+      } else {
+        setRecipients(data.recipients || [])
+      }
+    } catch {
+      setRecipientError("Network error loading recipients.")
+    } finally {
+      setRecipientsLoading(false)
+    }
+  }, [])
+
   function openCreateForm() {
     setEditingCoupon(null)
     setFormError("")
+    setDistributionType("Public")
+    setMaxRecipients(String(DEFAULT_MAX_COUPON_RECIPIENTS))
     setDiscountPercentage("")
     const nowIst = isoToIstDateAndTime(new Date().toISOString())
     const weekLaterIst = isoToIstDateAndTime(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString())
@@ -123,6 +197,8 @@ export default function CouponsClient() {
     setEditingCoupon(coupon)
     setFormError("")
     setCouponCode(coupon.couponCode)
+    setDistributionType(coupon.distributionType || "Public")
+    setMaxRecipients(String(coupon.maxRecipients || DEFAULT_MAX_COUPON_RECIPIENTS))
     setDiscountPercentage(String(coupon.discountPercentage))
     const fromIst = isoToIstDateAndTime(coupon.validFrom)
     const tillIst = isoToIstDateAndTime(coupon.validTill)
@@ -166,12 +242,23 @@ export default function CouponsClient() {
     }
   }
 
-  async function handleSaveCoupon(publishBanner: boolean) {
+  async function handleSaveCoupon(publishBanner: boolean, openRecipientsAfter = false) {
     setFormError("")
 
     const pct = Number(discountPercentage)
     if (!Number.isFinite(pct) || pct <= 0 || pct > 100) {
       setFormError("Discount percentage must be greater than 0 and not exceed 100.")
+      return
+    }
+
+    const limitNum = Number(maxRecipients)
+    if (
+      distributionType === "Personal" &&
+      (!Number.isInteger(limitNum) || limitNum < 1 || limitNum > PROVIDER_MAX_COUPON_RECIPIENTS)
+    ) {
+      setFormError(
+        `Recipient limit must be a whole number between 1 and ${PROVIDER_MAX_COUPON_RECIPIENTS}.`
+      )
       return
     }
 
@@ -192,8 +279,8 @@ export default function CouponsClient() {
       return
     }
 
-    if (publishBanner && !bannerImageUrl) {
-      setFormError("Please upload a banner image before publishing.")
+    if (distributionType === "Public" && publishBanner && !bannerImageUrl) {
+      setFormError("Please upload a banner image before publishing a Public coupon.")
       return
     }
 
@@ -201,6 +288,8 @@ export default function CouponsClient() {
     try {
       const payload = {
         couponCode,
+        distributionType,
+        maxRecipients: distributionType === "Personal" ? limitNum : DEFAULT_MAX_COUPON_RECIPIENTS,
         discountPercentage: pct,
         validFromDate,
         validFromTime,
@@ -235,6 +324,9 @@ export default function CouponsClient() {
       setShowForm(false)
       setEditingCoupon(null)
       await fetchCoupons()
+      if (openRecipientsAfter && data.coupon) {
+        await loadRecipients(data.coupon)
+      }
     } catch {
       setFormError("Network error saving coupon.")
     } finally {
@@ -267,6 +359,116 @@ export default function CouponsClient() {
     }
   }
 
+  async function handleCheckRecipients() {
+    if (!activeRecipientCoupon) return
+    if (!rawEmailsInput.trim()) {
+      setRecipientError("Please enter one or more customer email addresses.")
+      return
+    }
+    setCheckingEmails(true)
+    setRecipientError("")
+    setCheckResult(null)
+    try {
+      const res = await fetch(
+        `/api/product-manager/coupons/${encodeURIComponent(activeRecipientCoupon.couponId)}/recipients/check`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rawEmails: rawEmailsInput }),
+        }
+      )
+      const data = await res.json()
+      if (!res.ok) {
+        setRecipientError(data.error || "Failed to validate emails.")
+      } else {
+        setCheckResult(data)
+      }
+    } catch {
+      setRecipientError("Network error checking emails.")
+    } finally {
+      setCheckingEmails(false)
+    }
+  }
+
+  async function handleAddValidatedRecipients() {
+    if (!activeRecipientCoupon || !checkResult || checkResult.validRegistered.length === 0) return
+    setAddingRecipients(true)
+    setRecipientError("")
+    try {
+      const res = await fetch(
+        `/api/product-manager/coupons/${encodeURIComponent(activeRecipientCoupon.couponId)}/recipients`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ emails: checkResult.validRegistered }),
+        }
+      )
+      const data = await res.json()
+      if (!res.ok) {
+        setRecipientError(data.error || "Failed to add recipients.")
+      } else {
+        showToast(`Added ${data.added?.length || 0} registered recipient(s).`)
+        setRawEmailsInput("")
+        setCheckResult(null)
+        await Promise.all([loadRecipients(activeRecipientCoupon), fetchCoupons()])
+      }
+    } catch {
+      setRecipientError("Network error adding recipients.")
+    } finally {
+      setAddingRecipients(false)
+    }
+  }
+
+  async function handleRemoveRecipient(recipientId: string) {
+    if (!activeRecipientCoupon) return
+    setRecipientError("")
+    try {
+      const res = await fetch(
+        `/api/product-manager/coupons/${encodeURIComponent(activeRecipientCoupon.couponId)}/recipients?recipientId=${encodeURIComponent(recipientId)}`,
+        { method: "DELETE" }
+      )
+      const data = await res.json()
+      if (!res.ok) {
+        setRecipientError(data.error || "Failed to remove recipient.")
+      } else {
+        showToast("Recipient removed.")
+        await Promise.all([loadRecipients(activeRecipientCoupon), fetchCoupons()])
+      }
+    } catch {
+      setRecipientError("Network error removing recipient.")
+    }
+  }
+
+  async function handleSendEmails(mode: "pending" | "retry_failed") {
+    if (!activeRecipientCoupon) return
+    setSendingEmails(true)
+    setRecipientError("")
+    setSendSummary("")
+    try {
+      const res = await fetch(
+        `/api/product-manager/coupons/${encodeURIComponent(activeRecipientCoupon.couponId)}/send`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode }),
+        }
+      )
+      const data = await res.json()
+      if (!res.ok) {
+        setRecipientError(data.error || "Failed to send emails.")
+      } else {
+        setSendSummary(
+          `Sent: ${data.sentCount || 0} • Failed: ${data.failedCount || 0}${data.message ? ` (${data.message})` : ""}`
+        )
+        await Promise.all([loadRecipients(activeRecipientCoupon), fetchCoupons()])
+      }
+    } catch {
+      setRecipientError("Network error sending coupon invitations.")
+    } finally {
+      setSendingEmails(false)
+    }
+  }
+
   const filteredCoupons = coupons.filter((c) => {
     if (statusFilter !== "All" && c.status !== statusFilter) return false
     if (searchQuery.trim()) {
@@ -283,6 +485,11 @@ export default function CouponsClient() {
     Expired: coupons.filter((c) => c.status === "Expired").length,
     Disabled: coupons.filter((c) => c.status === "Disabled").length,
   }
+
+  const pendingCount = recipients.filter((r) => r.emailStatus === "Pending").length
+  const failedCount = recipients.filter((r) => r.emailStatus === "Failed").length
+  const sentCount = recipients.filter((r) => r.emailStatus === "Sent").length
+  const redeemedCount = recipients.filter((r) => r.redemptionStatus === "Redeemed").length
 
   return (
     <div>
@@ -320,7 +527,7 @@ export default function CouponsClient() {
         <div>
           <h1 className="pm-page-title">Coupon Management</h1>
           <p style={{ fontSize: 14, color: "#6B7280", marginTop: 4, marginBottom: 0 }}>
-            Create promotional coupons, upload hero banners, and manage active discounts (IST / Asia/Kolkata).
+            Create Public or Personal coupons, manage recipients, and publish hero banners (IST / Asia/Kolkata).
           </p>
         </div>
         <button type="button" className="pm-btn pm-btn-primary" onClick={openCreateForm}>
@@ -369,7 +576,61 @@ export default function CouponsClient() {
             </div>
           )}
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 18 }}>
+          {/* Distribution Type Selector */}
+          <div style={{ marginBottom: 18, padding: 14, borderRadius: 10, background: "#F9FAFB", border: "1px solid #E5E7EB" }}>
+            <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#374151", marginBottom: 8 }}>
+              Coupon Distribution Type *
+            </label>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              {(
+                [
+                  {
+                    value: "Public" as const,
+                    title: "Public Coupon",
+                    desc: "Available to all eligible registered customers & shown on homepage hero banner.",
+                  },
+                  {
+                    value: "Personal" as const,
+                    title: "Personal Coupon",
+                    desc: "Restricted to specific invited registered customer emails. Hidden from homepage.",
+                  },
+                ]
+              ).map((opt) => {
+                const selected = distributionType === opt.value
+                return (
+                  <label
+                    key={opt.value}
+                    style={{
+                      flex: "1 1 240px",
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: 10,
+                      padding: 12,
+                      borderRadius: 8,
+                      border: selected ? "2px solid #F36B12" : "1px solid #D1D5DB",
+                      background: selected ? "#FFF7ED" : "#FFFFFF",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="radio"
+                      name="distributionType"
+                      value={opt.value}
+                      checked={selected}
+                      onChange={() => setDistributionType(opt.value)}
+                      style={{ marginTop: 3, accentColor: "#F36B12" }}
+                    />
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 800, color: "#17191C" }}>{opt.title}</div>
+                      <div style={{ fontSize: 12, color: "#6B7280", marginTop: 2 }}>{opt.desc}</div>
+                    </div>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 18 }}>
             {/* Auto-generated Coupon Code */}
             <div>
               <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#374151", marginBottom: 6 }}>
@@ -405,9 +666,6 @@ export default function CouponsClient() {
                   </button>
                 )}
               </div>
-              <p style={{ fontSize: 12, color: "#6B7280", marginTop: 4, marginBottom: 0 }}>
-                Automatically generated 9-character uppercase alphanumeric code.
-              </p>
             </div>
 
             {/* Discount Percentage */}
@@ -431,10 +689,30 @@ export default function CouponsClient() {
                   fontSize: 14,
                 }}
               />
-              <p style={{ fontSize: 12, color: "#6B7280", marginTop: 4, marginBottom: 0 }}>
-                Must be greater than 0 and up to 100%.
-              </p>
             </div>
+
+            {/* Max Recipients (Personal only) */}
+            {distributionType === "Personal" && (
+              <div>
+                <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#374151", marginBottom: 6 }}>
+                  Maximum Recipients (Provider Cap: {PROVIDER_MAX_COUPON_RECIPIENTS})
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={PROVIDER_MAX_COUPON_RECIPIENTS}
+                  value={maxRecipients}
+                  onChange={(e) => setMaxRecipients(e.target.value)}
+                  style={{
+                    width: "100%",
+                    padding: "10px 12px",
+                    borderRadius: 8,
+                    border: "1px solid #D1D5DB",
+                    fontSize: 14,
+                  }}
+                />
+              </div>
+            )}
 
             {/* Valid From */}
             <div>
@@ -484,10 +762,12 @@ export default function CouponsClient() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 10 }}>
               <div>
                 <label style={{ fontSize: 13.5, fontWeight: 700, color: "#374151" }}>
-                  Coupon Hero Banner Image (Cloudinary)
+                  Coupon Banner Image (Cloudinary)
                 </label>
                 <p style={{ fontSize: 12, color: "#6B7280", margin: "2px 0 0" }}>
-                  Original image is preserved; coupon code &amp; discount are rendered as a responsive UI overlay.
+                  {distributionType === "Public"
+                    ? "Displayed on the homepage hero banner with a responsive code & validity overlay."
+                    : "Included in the personal coupon invitation email."}
                 </p>
               </div>
               <div>
@@ -519,71 +799,14 @@ export default function CouponsClient() {
                   position: "relative",
                   width: "100%",
                   maxWidth: 600,
-                  height: 240,
+                  height: 220,
                   borderRadius: 12,
                   overflow: "hidden",
                   border: "1px solid #E5E7EB",
                   background: "#F9FAFB",
                 }}
               >
-                <Image
-                  src={bannerImageUrl}
-                  alt="Coupon Banner Preview"
-                  fill
-                  unoptimized
-                  style={{ objectFit: "cover" }}
-                />
-                <div
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    background: "linear-gradient(to top, rgba(17,24,39,0.82) 0%, rgba(17,24,39,0.2) 55%, transparent 100%)",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "flex-end",
-                    padding: 16,
-                    color: "#FFFFFF",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                    <div>
-                      <span
-                        style={{
-                          background: "#F36B12",
-                          color: "#FFFFFF",
-                          fontSize: 12,
-                          fontWeight: 800,
-                          padding: "4px 10px",
-                          borderRadius: 6,
-                          display: "inline-block",
-                          marginBottom: 6,
-                        }}
-                      >
-                        {discountPercentage ? `${discountPercentage}% OFF` : "DISCOUNT"}
-                      </span>
-                      <div style={{ fontSize: 12, color: "#E5E7EB" }}>
-                        {validTillDate && validTillTime
-                          ? `Valid till ${validTillDate} ${validTillTime} IST`
-                          : "Validity preview"}
-                      </div>
-                    </div>
-                    <div
-                      style={{
-                        background: "rgba(255,255,255,0.95)",
-                        color: "#17191C",
-                        padding: "6px 12px",
-                        borderRadius: 8,
-                        fontFamily: "monospace",
-                        fontWeight: 800,
-                        fontSize: 14,
-                        letterSpacing: "0.08em",
-                        border: "1.5px dashed #F36B12",
-                      }}
-                    >
-                      {couponCode || "CODE"}
-                    </div>
-                  </div>
-                </div>
+                <Image src={bannerImageUrl} alt="Coupon Banner Preview" fill unoptimized style={{ objectFit: "cover" }} />
               </div>
             )}
           </div>
@@ -594,19 +817,275 @@ export default function CouponsClient() {
               type="button"
               className="pm-btn pm-btn-secondary"
               disabled={submitting || uploadingBanner || generatingCode}
-              onClick={() => handleSaveCoupon(false)}
+              onClick={() => handleSaveCoupon(false, false)}
             >
               {submitting ? "Saving..." : "Save Without Publishing"}
             </button>
+            {distributionType === "Personal" ? (
+              <button
+                type="button"
+                className="pm-btn pm-btn-primary"
+                disabled={submitting || uploadingBanner || generatingCode}
+                onClick={() => handleSaveCoupon(true, true)}
+              >
+                {submitting ? "Saving..." : "Save & Manage Recipients"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="pm-btn pm-btn-primary"
+                disabled={submitting || uploadingBanner || generatingCode}
+                onClick={() => handleSaveCoupon(true, false)}
+              >
+                {submitting ? "Publishing..." : "Publish / Upload Banner"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Personal Coupon Recipient Management Panel */}
+      {activeRecipientCoupon && (
+        <div className="pm-card" style={{ padding: 24, marginBottom: 24, border: "2px solid #F36B12" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0, color: "#17191C" }}>
+                  Recipients for {activeRecipientCoupon.couponCode}
+                </h2>
+                <span style={{ fontSize: 12.5, fontWeight: 700, padding: "3px 10px", borderRadius: 9999, background: "#FFF7ED", color: "#D9570A", border: "1px solid #FED7AA" }}>
+                  {recipients.length} / {activeRecipientCoupon.maxRecipients} Invited (Max {PROVIDER_MAX_COUPON_RECIPIENTS})
+                </span>
+              </div>
+              <p style={{ fontSize: 13, color: "#6B7280", margin: "4px 0 0" }}>
+                {activeRecipientCoupon.discountPercentage}% OFF • {formatIstDisplay(activeRecipientCoupon.validFrom)} to {formatIstDisplay(activeRecipientCoupon.validTill)}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="pm-btn pm-btn-secondary"
+              style={{ padding: "6px 12px", fontSize: 13 }}
+              onClick={() => setActiveRecipientCoupon(null)}
+            >
+              Close
+            </button>
+          </div>
+
+          {/* Stats Row */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10, marginBottom: 18 }}>
+            {[
+              { label: "Total Invited", value: recipients.length },
+              { label: "Emails Sent", value: sentCount },
+              { label: "Emails Failed", value: failedCount },
+              { label: "Pending Send", value: pendingCount },
+              { label: "Redeemed", value: redeemedCount },
+              { label: "Not Yet Redeemed", value: Math.max(0, recipients.length - redeemedCount) },
+            ].map((stat) => (
+              <div key={stat.label} style={{ padding: "10px 12px", borderRadius: 8, background: "#F9FAFB", border: "1px solid #E5E7EB" }}>
+                <div style={{ fontSize: 11.5, color: "#6B7280", fontWeight: 600 }}>{stat.label}</div>
+                <div style={{ fontSize: 18, fontWeight: 800, color: "#17191C", marginTop: 2 }}>{stat.value}</div>
+              </div>
+            ))}
+          </div>
+
+          {recipientError && (
+            <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", color: "#B91C1C", padding: "10px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>
+              {recipientError}
+            </div>
+          )}
+
+          {sendSummary && (
+            <div style={{ background: "#ECFDF5", border: "1px solid #A7F3D0", color: "#065F46", padding: "10px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>
+              {sendSummary}
+            </div>
+          )}
+
+          {/* Add Recipients Input */}
+          <div style={{ background: "#F9FAFB", border: "1px solid #E5E7EB", borderRadius: 10, padding: 14, marginBottom: 18 }}>
+            <label style={{ display: "block", fontSize: 13, fontWeight: 700, color: "#374151", marginBottom: 6 }}>
+              Add Registered Customer Emails (comma or newline separated)
+            </label>
+            <textarea
+              rows={3}
+              placeholder={"customer1@gmail.com\ncustomer2@gmail.com"}
+              value={rawEmailsInput}
+              onChange={(e) => {
+                setRawEmailsInput(e.target.value)
+                setCheckResult(null)
+              }}
+              style={{
+                width: "100%",
+                padding: "10px 12px",
+                borderRadius: 8,
+                border: "1px solid #D1D5DB",
+                fontSize: 13.5,
+                fontFamily: "monospace",
+                background: "#FFFFFF",
+              }}
+            />
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
+              <button
+                type="button"
+                className="pm-btn pm-btn-secondary"
+                disabled={checkingEmails || recipients.length >= activeRecipientCoupon.maxRecipients}
+                onClick={handleCheckRecipients}
+              >
+                {checkingEmails ? "Checking Customers..." : "Validate Emails"}
+              </button>
+              {recipients.length >= activeRecipientCoupon.maxRecipients && (
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: "#DC2626" }}>
+                  Recipient limit reached ({activeRecipientCoupon.maxRecipients}). Increase limit in Edit Coupon if needed.
+                </span>
+              )}
+            </div>
+
+            {checkResult && (
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 8, background: "#FFFFFF", border: "1px solid #E5E7EB", fontSize: 13 }}>
+                {checkResult.duplicatesRemoved > 0 && (
+                  <div style={{ color: "#4B5563", marginBottom: 4 }}>
+                    Removed {checkResult.duplicatesRemoved} duplicate email(s).
+                  </div>
+                )}
+                {checkResult.invalidFormat.length > 0 && (
+                  <div style={{ color: "#DC2626", fontWeight: 600, marginBottom: 4 }}>
+                    Invalid email format (skipped): {checkResult.invalidFormat.join(", ")}
+                  </div>
+                )}
+                {checkResult.unregistered.length > 0 && (
+                  <div style={{ color: "#D97706", fontWeight: 600, marginBottom: 4 }}>
+                    Warning — Not registered CLASPO customers (not authorized): {checkResult.unregistered.join(", ")}
+                  </div>
+                )}
+                {checkResult.alreadyInvited.length > 0 && (
+                  <div style={{ color: "#6B7280", marginBottom: 4 }}>
+                    Already invited (skipped): {checkResult.alreadyInvited.join(", ")}
+                  </div>
+                )}
+                <div style={{ color: "#059669", fontWeight: 700, marginTop: 4 }}>
+                  Eligible registered recipients ready to add: {checkResult.validRegistered.length}
+                </div>
+                {checkResult.validRegistered.length > 0 && (
+                  <div style={{ marginTop: 8, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="pm-btn pm-btn-primary"
+                      disabled={addingRecipients}
+                      onClick={handleAddValidatedRecipients}
+                    >
+                      {addingRecipients
+                        ? "Adding..."
+                        : `Add ${checkResult.validRegistered.length} Eligible Recipient(s)`}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Send & Retry Actions */}
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
             <button
               type="button"
               className="pm-btn pm-btn-primary"
-              disabled={submitting || uploadingBanner || generatingCode}
-              onClick={() => handleSaveCoupon(true)}
+              disabled={sendingEmails || pendingCount === 0}
+              onClick={() => handleSendEmails("pending")}
             >
-              {submitting ? "Publishing..." : "Publish / Upload Banner"}
+              {sendingEmails ? "Sending Invitations..." : `Send Coupon (${pendingCount} Pending)`}
             </button>
+            {failedCount > 0 && (
+              <button
+                type="button"
+                className="pm-btn pm-btn-secondary"
+                style={{ color: "#DC2626", borderColor: "#FECACA" }}
+                disabled={sendingEmails}
+                onClick={() => handleSendEmails("retry_failed")}
+              >
+                {sendingEmails ? "Retrying..." : `Retry Failed Emails (${failedCount})`}
+              </button>
+            )}
           </div>
+
+          {/* Recipient Table */}
+          {recipientsLoading ? (
+            <div style={{ padding: 20, textAlign: "center", color: "#6B7280" }}>Loading recipients...</div>
+          ) : recipients.length === 0 ? (
+            <div style={{ padding: 20, textAlign: "center", color: "#6B7280", border: "1px dashed #D1D5DB", borderRadius: 8 }}>
+              No recipients added yet. Enter registered customer emails above to invite them.
+            </div>
+          ) : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                <thead>
+                  <tr style={{ borderBottom: "1px solid #E5E7EB", textAlign: "left", color: "#6B7280" }}>
+                    <th style={{ padding: "8px 10px" }}>Customer Email</th>
+                    <th style={{ padding: "8px 10px" }}>Email Status</th>
+                    <th style={{ padding: "8px 10px" }}>Redemption</th>
+                    <th style={{ padding: "8px 10px" }}>Order ID</th>
+                    <th style={{ padding: "8px 10px", textAlign: "right" }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recipients.map((r) => (
+                    <tr key={r.recipientId} style={{ borderBottom: "1px solid #F3F4F6" }}>
+                      <td style={{ padding: "9px 10px", fontFamily: "monospace", fontWeight: 600 }}>{r.customerEmail}</td>
+                      <td style={{ padding: "9px 10px" }}>
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: 9999,
+                            background:
+                              r.emailStatus === "Sent"
+                                ? "#ECFDF5"
+                                : r.emailStatus === "Failed"
+                                ? "#FEF2F2"
+                                : "#EFF6FF",
+                            color:
+                              r.emailStatus === "Sent"
+                                ? "#059669"
+                                : r.emailStatus === "Failed"
+                                ? "#DC2626"
+                                : "#2563EB",
+                          }}
+                        >
+                          {r.emailStatus}
+                        </span>
+                      </td>
+                      <td style={{ padding: "9px 10px" }}>
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            padding: "2px 8px",
+                            borderRadius: 9999,
+                            background: r.redemptionStatus === "Redeemed" ? "#ECFDF5" : "#F3F4F6",
+                            color: r.redemptionStatus === "Redeemed" ? "#059669" : "#4B5563",
+                          }}
+                        >
+                          {r.redemptionStatus}
+                        </span>
+                      </td>
+                      <td style={{ padding: "9px 10px", fontFamily: "monospace", color: "#6B7280" }}>
+                        {r.orderId || "—"}
+                      </td>
+                      <td style={{ padding: "9px 10px", textAlign: "right" }}>
+                        {r.redemptionStatus !== "Redeemed" && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRecipient(r.recipientId)}
+                            style={{ background: "transparent", border: "none", color: "#DC2626", fontSize: 12, fontWeight: 700, cursor: "pointer" }}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -672,6 +1151,7 @@ export default function CouponsClient() {
         <div style={{ display: "grid", gap: 14 }}>
           {filteredCoupons.map((coupon) => {
             const badge = STATUS_BADGE[coupon.status]
+            const isPersonal = coupon.distributionType === "Personal"
             return (
               <div
                 key={coupon.couponId}
@@ -702,20 +1182,14 @@ export default function CouponsClient() {
                     }}
                   >
                     {coupon.bannerImageUrl ? (
-                      <Image
-                        src={coupon.bannerImageUrl}
-                        alt={coupon.couponCode}
-                        fill
-                        unoptimized
-                        style={{ objectFit: "cover" }}
-                      />
+                      <Image src={coupon.bannerImageUrl} alt={coupon.couponCode} fill unoptimized style={{ objectFit: "cover" }} />
                     ) : (
                       <span style={{ fontSize: 11, color: "#9CA3AF", fontWeight: 600 }}>No Banner</span>
                     )}
                   </div>
 
                   <div>
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
                       <span
                         style={{
                           fontFamily: "monospace",
@@ -740,12 +1214,11 @@ export default function CouponsClient() {
                           fontWeight: 700,
                           padding: "3px 9px",
                           borderRadius: 9999,
-                          background: badge.bg,
-                          color: badge.color,
-                          border: `1px solid ${badge.border}`,
+                          background: isPersonal ? "#F5F3FF" : "#FFF0E5",
+                          color: isPersonal ? "#6D28D9" : "#D9570A",
                         }}
                       >
-                        {coupon.status}
+                        {isPersonal ? "Personal" : "Public"}
                       </span>
                       <span
                         style={{
@@ -753,29 +1226,44 @@ export default function CouponsClient() {
                           fontWeight: 700,
                           padding: "3px 9px",
                           borderRadius: 9999,
-                          background: coupon.isPublished ? "#FFF0E5" : "#F3F4F6",
-                          color: coupon.isPublished ? "#D9570A" : "#6B7280",
+                          background: badge.bg,
+                          color: badge.color,
+                          border: `1px solid ${badge.border}`,
                         }}
                       >
-                        {coupon.isPublished ? "Published" : "Unpublished"}
+                        {coupon.status}
                       </span>
                     </div>
 
                     <div style={{ fontSize: 12.5, color: "#4B5563", display: "flex", flexWrap: "wrap", gap: "6px 16px" }}>
-                      <span>
-                        <strong>Start:</strong> {formatIstDisplay(coupon.validFrom)}
-                      </span>
-                      <span>
-                        <strong>Expiry:</strong> {formatIstDisplay(coupon.validTill)}
-                      </span>
-                      <span>
-                        <strong>Redemptions:</strong> {coupon.usedCount ?? 0}
-                      </span>
+                      <span><strong>Start:</strong> {formatIstDisplay(coupon.validFrom)}</span>
+                      <span><strong>Expiry:</strong> {formatIstDisplay(coupon.validTill)}</span>
+                      {isPersonal ? (
+                        <>
+                          <span><strong>Invited:</strong> {coupon.totalInvited ?? 0}/{coupon.maxRecipients}</span>
+                          <span><strong>Sent:</strong> {coupon.emailsSent ?? 0}</span>
+                          <span><strong>Failed:</strong> {coupon.emailsFailed ?? 0}</span>
+                          <span><strong>Redeemed:</strong> {coupon.couponsRedeemed ?? 0}</span>
+                          <span><strong>Unused:</strong> {coupon.couponsUnused ?? 0}</span>
+                        </>
+                      ) : (
+                        <span><strong>Redemptions:</strong> {coupon.usedCount ?? 0}</span>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  {isPersonal && (
+                    <button
+                      type="button"
+                      className="pm-btn pm-btn-primary"
+                      style={{ padding: "7px 14px", fontSize: 13 }}
+                      onClick={() => loadRecipients(coupon)}
+                    >
+                      Manage Recipients
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="pm-btn pm-btn-secondary"

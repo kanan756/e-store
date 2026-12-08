@@ -679,3 +679,99 @@ export async function sendReturnStatusEmail({
     return false
   }
 }
+
+export async function sendPersonalCouponEmail(params: {
+  to: string
+  customerName?: string
+  couponCode: string
+  discountPercentage: number
+  validFromDisplay: string
+  validTillDisplay: string
+  bannerImageUrl?: string
+}): Promise<{ success: boolean; error?: string }> {
+  const fromName = process.env.EMAIL_FROM_NAME ?? "CLASPO"
+  const storeUrl = process.env.NEXT_PUBLIC_STORE_URL ?? "https://claspo.store"
+
+  const eName = escapeHtml(params.customerName || "Valued Customer")
+  const eCode = escapeHtml(params.couponCode)
+  const eDiscount = escapeHtml(`${params.discountPercentage}%`)
+  const eValidFrom = escapeHtml(params.validFromDisplay)
+  const eValidTill = escapeHtml(params.validTillDisplay)
+  const eTo = escapeHtml(params.to)
+  const eBanner = params.bannerImageUrl ? escapeHtml(params.bannerImageUrl) : ""
+
+  const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Your Exclusive CLASPO Coupon</title></head>
+<body style="margin:0;padding:0;background:#FFF8F3;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#FFF8F3;padding:32px 16px;">
+    <tr><td align="center">
+      <table width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E5E7EB;">
+        <tr><td style="background:#17191C;padding:28px 32px;text-align:center;">
+          <h1 style="margin:0;color:#FFFFFF;font-size:22px;font-weight:800;">An Exclusive ${eDiscount} OFF Coupon For You</h1>
+          <p style="margin:8px 0 0;color:#D1D5DB;font-size:13px;">CLASPO Personal Invitation</p>
+        </td></tr>
+        ${
+          eBanner
+            ? `<tr><td style="padding:0;">
+          <img src="${eBanner}" alt="CLASPO Exclusive Offer" style="display:block;width:100%;max-height:260px;object-fit:cover;" />
+        </td></tr>`
+            : ""
+        }
+        <tr><td style="padding:28px 32px;color:#17191C;font-size:15px;line-height:1.6;">
+          <p style="margin:0 0 16px;">Hi <strong>${eName}</strong>,</p>
+          <p style="margin:0 0 20px;color:#4B5563;">
+            You have received a personal discount coupon from CLASPO for <strong>${eDiscount} OFF</strong> your order.
+          </p>
+
+          <div style="background:#FFF7ED;border:2px dashed #F36B12;border-radius:12px;padding:18px;text-align:center;margin-bottom:20px;">
+            <div style="font-size:12px;font-weight:700;color:#9A3412;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">
+              Your Personal Coupon Code
+            </div>
+            <div style="font-family:monospace;font-size:26px;font-weight:900;color:#17191C;letter-spacing:0.12em;">
+              ${eCode}
+            </div>
+            <div style="margin-top:8px;font-size:14px;font-weight:700;color:#F36B12;">
+              Save ${eDiscount} at Checkout
+            </div>
+          </div>
+
+          <div style="background:#F9FAFB;border:1px solid #E5E7EB;border-radius:10px;padding:14px 16px;margin-bottom:20px;font-size:13.5px;color:#374151;">
+            <div style="margin-bottom:6px;"><strong>Valid From:</strong> ${eValidFrom}</div>
+            <div><strong>Valid Till:</strong> ${eValidTill}</div>
+          </div>
+
+          <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:12px 16px;margin-bottom:24px;font-size:13px;color:#991B1B;">
+            <strong>Personal One-Time Coupon:</strong> This coupon is exclusively linked to <strong>${eTo}</strong> and can only be redeemed once using this registered email account.
+          </div>
+
+          <div style="text-align:center;">
+            <a href="${escapeHtml(storeUrl)}/products" style="display:inline-block;padding:13px 28px;background:#F36B12;color:#FFFFFF;text-decoration:none;border-radius:8px;font-weight:700;font-size:15px;">
+              Shop Now &rarr;
+            </a>
+          </div>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`
+
+  try {
+    if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
+      console.log(`[Email Mock] Personal coupon ${params.couponCode} queued for ${params.to}`)
+      return { success: true }
+    }
+    await transporter.sendMail({
+      from: `"${fromName}" <${process.env.GMAIL_USER}>`,
+      to: params.to,
+      subject: `Your Personal CLASPO Coupon (${params.discountPercentage}% OFF): ${params.couponCode}`,
+      html,
+    })
+    return { success: true }
+  } catch (err: any) {
+    console.error(`Failed to send personal coupon email to ${params.to}:`, err)
+    return { success: false, error: err?.message || "Failed to send email" }
+  }
+}

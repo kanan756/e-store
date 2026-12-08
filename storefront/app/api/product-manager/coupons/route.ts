@@ -5,10 +5,13 @@ import { getProductManagerSession } from "@/lib/pm-auth"
 import {
   createCoupon,
   getAllCoupons,
+  getCouponRecipients,
   getCouponRedemptions,
   withCouponLock,
 } from "@/lib/sheets"
 import {
+  DEFAULT_MAX_COUPON_RECIPIENTS,
+  PROVIDER_MAX_COUPON_RECIPIENTS,
   generateCouponCode,
   getCouponStatus,
   isValidCouponCodeFormat,
@@ -18,6 +21,14 @@ import {
 
 const createCouponSchema = z.object({
   couponCode: z.string().trim().optional(),
+  distributionType: z.enum(["Public", "Personal"]).optional().default("Public"),
+  maxRecipients: z.coerce
+    .number()
+    .int()
+    .min(1, "Recipient limit must be at least 1.")
+    .max(PROVIDER_MAX_COUPON_RECIPIENTS, `Recipient limit cannot exceed provider limit (${PROVIDER_MAX_COUPON_RECIPIENTS}).`)
+    .optional()
+    .default(DEFAULT_MAX_COUPON_RECIPIENTS),
   discountPercentage: z.coerce
     .number()
     .gt(0, "Discount percentage must be greater than 0.")
@@ -39,9 +50,10 @@ export async function GET() {
   }
 
   try {
-    const [coupons, redemptions] = await Promise.all([
+    const [coupons, redemptions, recipients] = await Promise.all([
       getAllCoupons(),
       getCouponRedemptions(),
+      getCouponRecipients(),
     ])
 
     const usedCounts = new Map<string, number>()
@@ -51,19 +63,65 @@ export async function GET() {
       }
     }
 
+    const recipientStats = new Map<
+      string,
+      {
+        totalInvited: number
+        emailsSent: number
+        emailsFailed: number
+        emailsPending: number
+        couponsRedeemed: number
+        couponsUnused: number
+      }
+    >()
+
+    for (const rec of recipients) {
+      const stats = recipientStats.get(rec.couponId) || {
+        totalInvited: 0,
+        emailsSent: 0,
+        emailsFailed: 0,
+        emailsPending: 0,
+        couponsRedeemed: 0,
+        couponsUnused: 0,
+      }
+      stats.totalInvited += 1
+      if (rec.emailStatus === "Sent") stats.emailsSent += 1
+      else if (rec.emailStatus === "Failed") stats.emailsFailed += 1
+      else stats.emailsPending += 1
+
+      if (rec.redemptionStatus === "Redeemed") stats.couponsRedeemed += 1
+      else stats.couponsUnused += 1
+
+      recipientStats.set(rec.couponId, stats)
+    }
+
     const nowMs = Date.now()
     const enriched = coupons
-      .map((c) => ({
-        ...c,
-        status: getCouponStatus(c, nowMs),
-        usedCount: usedCounts.get(c.couponId) || 0,
-      }))
+      .map((c) => {
+        const stats = recipientStats.get(c.couponId) || {
+          totalInvited: 0,
+          emailsSent: 0,
+          emailsFailed: 0,
+          emailsPending: 0,
+          couponsRedeemed: 0,
+          couponsUnused: 0,
+        }
+        return {
+          ...c,
+          status: getCouponStatus(c, nowMs),
+          usedCount: usedCounts.get(c.couponId) || 0,
+          ...stats,
+        }
+      })
       .sort(
         (a, b) =>
           new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
       )
 
-    return NextResponse.json({ coupons: enriched })
+    return NextResponse.json({
+      coupons: enriched,
+      providerMaxRecipients: PROVIDER_MAX_COUPON_RECIPIENTS,
+    })
   } catch (err) {
     console.error("[PM] GET /api/product-manager/coupons:", err)
     return NextResponse.json({ error: "Failed to load coupons" }, { status: 500 })
@@ -104,9 +162,9 @@ export async function POST(request: Request) {
       )
     }
 
-    if (data.isPublished && !data.bannerImageUrl) {
+    if (data.distributionType === "Public" && data.isPublished && !data.bannerImageUrl) {
       return NextResponse.json(
-        { error: "Please upload a coupon banner image before publishing." },
+        { error: "Please upload a coupon banner image before publishing a Public coupon." },
         { status: 400 }
       )
     }
@@ -139,6 +197,8 @@ export async function POST(request: Request) {
       return createCoupon({
         couponId: `CPN-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
         couponCode: finalCode,
+        distributionType: data.distributionType,
+        maxRecipients: data.maxRecipients,
         discountPercentage: Math.round(data.discountPercentage * 100) / 100,
         validFrom,
         validTill,

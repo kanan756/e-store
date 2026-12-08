@@ -14,7 +14,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
-import { getCouponByCode, getCouponRedemptions, getProducts } from "@/lib/sheets"
+import { getCouponByCode, getCouponRecipients, getCouponRedemptions, getProducts } from "@/lib/sheets"
 import { getEffectivePricing } from "@/lib/pricing"
 import { isEligibleForFreeShipping } from "@/lib/shipping"
 import {
@@ -146,14 +146,24 @@ export async function POST(request: Request) {
         const cleanCode = normalizeCouponCode(couponCode)
         const coupon = await getCouponByCode(cleanCode).catch(() => null)
         if (coupon) {
-          const redemptions = await getCouponRedemptions({
-            couponId: coupon.couponId,
-            customerEmail: authSession.user.email.toLowerCase(),
-          }).catch(() => [])
+          const cleanEmail = authSession.user.email.toLowerCase()
+          const [redemptions, recipients] = await Promise.all([
+            getCouponRedemptions({
+              couponId: coupon.couponId,
+              customerEmail: cleanEmail,
+            }).catch(() => []),
+            coupon.distributionType === "Personal"
+              ? getCouponRecipients({
+                  couponId: coupon.couponId,
+                  customerEmail: cleanEmail,
+                }).catch(() => [])
+              : Promise.resolve([]),
+          ])
           const validation = validateCouponForCustomer({
             coupon,
-            customerEmail: authSession.user.email.toLowerCase(),
+            customerEmail: cleanEmail,
             redemptions,
+            recipients,
           })
           if (validation.valid) {
             effectiveSubtotalForShipping = calculateCouponDiscount(

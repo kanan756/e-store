@@ -197,6 +197,20 @@ export const REQUIRED_SHEETS = {
     "IsEnabled",
     "CreatedAt",
     "UpdatedAt",
+    "DistributionType",
+    "MaxRecipients",
+  ],
+  CouponRecipients: [
+    "RecipientID",
+    "CouponID",
+    "CouponCode",
+    "CustomerEmail",
+    "EmailStatus",
+    "SentAt",
+    "RedemptionStatus",
+    "OrderID",
+    "RedeemedAt",
+    "CreatedAt",
   ],
   CouponRedemptions: [
     "RedemptionID",
@@ -499,6 +513,22 @@ export interface CouponRecord {
   isEnabled: boolean
   createdAt: string
   updatedAt: string
+  distributionType: "Public" | "Personal"
+  maxRecipients: number
+}
+
+export interface CouponRecipientRecord {
+  rowIndex?: number
+  recipientId: string
+  couponId: string
+  couponCode: string
+  customerEmail: string
+  emailStatus: "Pending" | "Sent" | "Failed"
+  sentAt: string
+  redemptionStatus: "Unused" | "Redeemed"
+  orderId: string
+  redeemedAt: string
+  createdAt: string
 }
 
 export interface CouponRedemptionRecord {
@@ -5293,6 +5323,10 @@ function parseSheetBool(val: unknown): boolean {
 }
 
 function mapCouponRow(r: any[], rowIndex: number): CouponRecord {
+  const rawDist = String(r[11] ?? "Public").trim()
+  const distributionType: "Public" | "Personal" = rawDist === "Personal" ? "Personal" : "Public"
+  const rawMax = Number(r[12])
+  const maxRecipients = Number.isFinite(rawMax) && rawMax > 0 ? Math.floor(rawMax) : 50
   return {
     rowIndex,
     couponId: String(r[0] ?? "").trim(),
@@ -5306,6 +5340,8 @@ function mapCouponRow(r: any[], rowIndex: number): CouponRecord {
     isEnabled: parseSheetBool(r[8]),
     createdAt: String(r[9] ?? "").trim(),
     updatedAt: String(r[10] ?? "").trim(),
+    distributionType,
+    maxRecipients,
   }
 }
 
@@ -5318,7 +5354,7 @@ export async function getAllCoupons(): Promise<CouponRecord[]> {
     const spreadsheetId = getSheetId()
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "Coupons!A2:K",
+      range: "Coupons!A2:M",
     })
     const rows = res.data.values ?? []
     return rows
@@ -5343,7 +5379,10 @@ export async function getCouponByCode(code: string): Promise<CouponRecord | null
 }
 
 export async function createCoupon(
-  input: Omit<CouponRecord, "rowIndex" | "createdAt" | "updatedAt">
+  input: Omit<CouponRecord, "rowIndex" | "createdAt" | "updatedAt" | "distributionType" | "maxRecipients"> & {
+    distributionType?: "Public" | "Personal"
+    maxRecipients?: number
+  }
 ): Promise<CouponRecord> {
   if (!isSheetsConfigured()) {
     throw new Error("Google Sheets database is not configured.")
@@ -5352,6 +5391,11 @@ export async function createCoupon(
   const now = new Date().toISOString()
   const record: CouponRecord = {
     ...input,
+    distributionType: input.distributionType === "Personal" ? "Personal" : "Public",
+    maxRecipients:
+      input.maxRecipients != null && Number.isFinite(input.maxRecipients) && input.maxRecipients > 0
+        ? Math.floor(input.maxRecipients)
+        : 50,
     couponCode: input.couponCode.trim().toUpperCase(),
     createdAt: now,
     updatedAt: now,
@@ -5361,7 +5405,7 @@ export async function createCoupon(
   const spreadsheetId = getSheetId()
   await sheets.spreadsheets.values.append({
     spreadsheetId,
-    range: "Coupons!A:K",
+    range: "Coupons!A:M",
     valueInputOption: "RAW",
     requestBody: {
       values: [
@@ -5377,6 +5421,8 @@ export async function createCoupon(
           record.isEnabled ? "TRUE" : "FALSE",
           record.createdAt,
           record.updatedAt,
+          record.distributionType,
+          record.maxRecipients,
         ],
       ],
     },
@@ -5408,7 +5454,7 @@ export async function updateCoupon(
   const spreadsheetId = getSheetId()
   await sheets.spreadsheets.values.update({
     spreadsheetId,
-    range: `Coupons!A${existing.rowIndex}:K${existing.rowIndex}`,
+    range: `Coupons!A${existing.rowIndex}:M${existing.rowIndex}`,
     valueInputOption: "RAW",
     requestBody: {
       values: [
@@ -5424,6 +5470,8 @@ export async function updateCoupon(
           updated.isEnabled ? "TRUE" : "FALSE",
           updated.createdAt,
           updated.updatedAt,
+          updated.distributionType,
+          updated.maxRecipients,
         ],
       ],
     },
@@ -5601,6 +5649,11 @@ export async function confirmCouponRedemption(params: {
 
   // Idempotent if already marked Used for this order
   if (existing.some((r) => r.redemptionStatus === "Used")) {
+    await markCouponRecipientRedeemed({
+      couponCode: cleanCode,
+      customerEmail: cleanEmail,
+      orderId: params.orderId,
+    }).catch(() => {})
     return
   }
 
@@ -5623,6 +5676,11 @@ export async function confirmCouponRedemption(params: {
         ],
       },
     })
+    await markCouponRecipientRedeemed({
+      couponCode: cleanCode,
+      customerEmail: cleanEmail,
+      orderId: params.orderId,
+    }).catch(() => {})
     return
   }
 
@@ -5650,6 +5708,12 @@ export async function confirmCouponRedemption(params: {
       ],
     },
   })
+  await markCouponRecipientRedeemed({
+    couponId: resolvedCouponId || undefined,
+    couponCode: cleanCode,
+    customerEmail: cleanEmail,
+    orderId: params.orderId,
+  }).catch(() => {})
 }
 
 export async function releaseCouponRedemption(params: {
@@ -5682,6 +5746,231 @@ export async function releaseCouponRedemption(params: {
     range: `CouponRedemptions!H${target.rowIndex}`,
     valueInputOption: "RAW",
     requestBody: { values: [["Released"]] },
+  })
+}
+
+// ── Personal Coupon Recipients (Google Sheets) ────────────────────────────────
+function mapCouponRecipientRow(r: any[], rowIndex: number): CouponRecipientRecord {
+  const rawEmailStatus = String(r[4] ?? "Pending").trim()
+  const emailStatus: "Pending" | "Sent" | "Failed" =
+    rawEmailStatus === "Sent" || rawEmailStatus === "Failed" ? rawEmailStatus : "Pending"
+  const rawRedemptionStatus = String(r[6] ?? "Unused").trim()
+  const redemptionStatus: "Unused" | "Redeemed" =
+    rawRedemptionStatus === "Redeemed" ? "Redeemed" : "Unused"
+
+  return {
+    rowIndex,
+    recipientId: String(r[0] ?? "").trim(),
+    couponId: String(r[1] ?? "").trim(),
+    couponCode: String(r[2] ?? "").trim().toUpperCase(),
+    customerEmail: String(r[3] ?? "").trim().toLowerCase(),
+    emailStatus,
+    sentAt: String(r[5] ?? "").trim(),
+    redemptionStatus,
+    orderId: String(r[7] ?? "").trim(),
+    redeemedAt: String(r[8] ?? "").trim(),
+    createdAt: String(r[9] ?? "").trim(),
+  }
+}
+
+export async function getCouponRecipients(filters?: {
+  couponId?: string
+  couponCode?: string
+  customerEmail?: string
+}): Promise<CouponRecipientRecord[]> {
+  if (!isSheetsConfigured()) return []
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "CouponRecipients!A2:J",
+    })
+    const rows = res.data.values ?? []
+    let items = rows
+      .map((r, i) => mapCouponRecipientRow(r, i + 2))
+      .filter((item) => Boolean(item.recipientId && item.customerEmail))
+
+    if (filters?.couponId) {
+      items = items.filter((item) => item.couponId === filters.couponId)
+    }
+    if (filters?.couponCode) {
+      const code = filters.couponCode.trim().toUpperCase()
+      items = items.filter((item) => item.couponCode === code)
+    }
+    if (filters?.customerEmail) {
+      const email = filters.customerEmail.trim().toLowerCase()
+      items = items.filter((item) => item.customerEmail === email)
+    }
+    return items
+  } catch (err) {
+    console.error("Failed to fetch coupon recipients:", err)
+    return []
+  }
+}
+
+export async function addCouponRecipients(params: {
+  couponId: string
+  couponCode: string
+  emails: string[]
+}): Promise<CouponRecipientRecord[]> {
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+  await ensureAllSheetsInitialized()
+  const existing = await getCouponRecipients({ couponId: params.couponId })
+  const existingEmails = new Set(existing.map((r) => r.customerEmail.toLowerCase()))
+
+  const now = new Date().toISOString()
+  const cleanCode = params.couponCode.trim().toUpperCase()
+  const toInsert: CouponRecipientRecord[] = []
+
+  for (const rawEmail of params.emails) {
+    const email = rawEmail.trim().toLowerCase()
+    if (!email || existingEmails.has(email)) continue
+    existingEmails.add(email)
+    toInsert.push({
+      recipientId: `RCP-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
+      couponId: params.couponId,
+      couponCode: cleanCode,
+      customerEmail: email,
+      emailStatus: "Pending",
+      sentAt: "",
+      redemptionStatus: "Unused",
+      orderId: "",
+      redeemedAt: "",
+      createdAt: now,
+    })
+  }
+
+  if (toInsert.length === 0) return []
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "CouponRecipients!A:J",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: toInsert.map((r) => [
+        r.recipientId,
+        r.couponId,
+        r.couponCode,
+        r.customerEmail,
+        r.emailStatus,
+        r.sentAt,
+        r.redemptionStatus,
+        r.orderId,
+        r.redeemedAt,
+        r.createdAt,
+      ]),
+    },
+  })
+
+  return toInsert
+}
+
+export async function updateCouponRecipientEmailStatus(
+  recipientId: string,
+  emailStatus: "Pending" | "Sent" | "Failed",
+  sentAt?: string
+): Promise<boolean> {
+  if (!isSheetsConfigured()) return false
+  const all = await getCouponRecipients()
+  const target = all.find((r) => r.recipientId === recipientId)
+  if (!target || !target.rowIndex) return false
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `CouponRecipients!E${target.rowIndex}:F${target.rowIndex}`,
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [[emailStatus, sentAt ?? target.sentAt ?? ""]],
+    },
+  })
+  return true
+}
+
+export async function removeCouponRecipient(
+  couponId: string,
+  recipientId: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSheetsConfigured()) return { ok: false, error: "Google Sheets not configured." }
+  const all = await getCouponRecipients({ couponId })
+  const target = all.find((r) => r.recipientId === recipientId)
+  if (!target || !target.rowIndex) {
+    return { ok: false, error: "Recipient not found." }
+  }
+  if (target.redemptionStatus === "Redeemed") {
+    return { ok: false, error: "Cannot remove a recipient who has already redeemed the coupon." }
+  }
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const meta = await sheets.spreadsheets.get({ spreadsheetId })
+  const sheetObj = meta.data.sheets?.find((s) => s.properties?.title === "CouponRecipients")
+  const sheetId = sheetObj?.properties?.sheetId
+  if (sheetId === undefined) {
+    return { ok: false, error: "CouponRecipients sheet not found." }
+  }
+
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId,
+    requestBody: {
+      requests: [
+        {
+          deleteDimension: {
+            range: {
+              sheetId,
+              dimension: "ROWS",
+              startIndex: target.rowIndex - 1,
+              endIndex: target.rowIndex,
+            },
+          },
+        },
+      ],
+    },
+  })
+  return { ok: true }
+}
+
+export async function markCouponRecipientRedeemed(params: {
+  couponId?: string
+  couponCode: string
+  customerEmail: string
+  orderId: string
+}): Promise<void> {
+  if (!isSheetsConfigured()) return
+  const cleanEmail = params.customerEmail.trim().toLowerCase()
+  const cleanCode = params.couponCode.trim().toUpperCase()
+  const recipients = await getCouponRecipients({
+    couponId: params.couponId,
+    couponCode: params.couponId ? undefined : cleanCode,
+    customerEmail: cleanEmail,
+  })
+  const target = recipients.find(
+    (r) => r.rowIndex && r.redemptionStatus !== "Redeemed"
+  )
+  if (!target || !target.rowIndex) return
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const now = new Date().toISOString()
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `CouponRecipients!G${target.rowIndex}:I${target.rowIndex}`,
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [["Redeemed", params.orderId, now]],
+    },
   })
 }
 
