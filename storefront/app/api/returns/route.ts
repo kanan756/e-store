@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth/next"
 import { z } from "zod"
 import { authOptions } from "@/lib/auth"
 import {
+  createPmNotification,
   createReturnRequest,
   getOrdersByEmail,
   getProducts,
@@ -187,6 +188,18 @@ export async function POST(request: Request) {
       requestedAmount,
       requestType,
     })
+
+    if (requestType === "Cancellation") {
+      await createPmNotification({
+        idempotencyKey: `NTF-CXL-REQ-${returnRequest.returnId}`,
+        type: "CANCELLATION_REQUESTED",
+        title: "Order Cancellation Requested",
+        message: `Order ${order.orderId} by ${order.customerName || session.user.email} — Reason: ${returnReason}.`,
+        orderId: order.orderId,
+        customerName: order.customerName || session.user.email,
+        createdAt: returnRequest.createdAt,
+      }).catch(() => {})
+    }
 
     // Best-effort notification email
     try {

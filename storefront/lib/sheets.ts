@@ -423,6 +423,17 @@ export const STORE_SHEETS = {
     "VerifiedAt",
     "CreatedAt",
   ],
+  Notifications: [
+    "NotificationID",
+    "Type",
+    "Title",
+    "Message",
+    "OrderID",
+    "CustomerName",
+    "IsRead",
+    "CreatedAt",
+    "ReadAt",
+  ],
 } as const
 
 export type EmailVerificationStatus = "Pending" | "Verified" | "Expired" | "Consumed"
@@ -439,6 +450,21 @@ export interface EmailVerificationRecord {
   expiresAt: string
   verifiedAt: string
   createdAt: string
+}
+
+export type PmNotificationType = "ORDER_PLACED" | "CANCELLATION_REQUESTED" | "ORDER_CANCELLED"
+
+export interface PmNotificationRecord {
+  rowIndex?: number
+  notificationId: string
+  type: PmNotificationType
+  title: string
+  message: string
+  orderId: string
+  customerName: string
+  isRead: boolean
+  createdAt: string
+  readAt: string
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -1936,6 +1962,16 @@ export async function appendOrder(orderData: {
       `Order ${orderNumber} placed for ${orderRecord.items}`
     ).catch(() => {})
   }
+
+  await createPmNotification({
+    idempotencyKey: `NTF-ORD-${orderId}`,
+    type: "ORDER_PLACED",
+    title: "New Order Received",
+    message: `Order ${orderId} placed by ${orderRecord.customerName || cleanEmail} for ₹${Number(totalAmount).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`,
+    orderId,
+    customerName: orderRecord.customerName || cleanEmail,
+    createdAt: now,
+  }).catch(() => {})
 
   return orderId
 }
@@ -4794,6 +4830,17 @@ export async function updateReturnRequestStatus(params: {
               ? `Order cancellation completed (${current.returnId})${resolvedApprovedAmount > 0 ? `; ₹${resolvedApprovedAmount} credited to CLASPO Wallet.` : "."}`
               : `Full order return completed (${current.returnId}); ₹${resolvedApprovedAmount} credited to CLASPO Wallet.`,
           }).catch(() => {})
+          if (isCancellation) {
+            await createPmNotification({
+              idempotencyKey: `NTF-CXL-DONE-${targetOrder.orderId}`,
+              type: "ORDER_CANCELLED",
+              title: "Order Cancelled",
+              message: `Order ${targetOrder.orderId} (${targetOrder.customerName || "Customer"}) has been cancelled.${resolvedApprovedAmount > 0 ? ` ₹${resolvedApprovedAmount} credited to CLASPO Wallet.` : ""}`,
+              orderId: targetOrder.orderId,
+              customerName: targetOrder.customerName || "Customer",
+              createdAt: now,
+            }).catch(() => {})
+          }
         }
       } catch (orderUpdateErr) {
         console.error("Failed to update order status:", orderUpdateErr)
@@ -6329,4 +6376,210 @@ export async function updateEmailVerificationRecord(
     },
   })
   return true
+}
+
+// ── PM Notifications (Google Sheets) ─────────────────────────────────────────
+let notificationLockChain: Promise<void> = Promise.resolve()
+export async function withNotificationLock<T>(fn: () => Promise<T>): Promise<T> {
+  let release!: () => void
+  const prev = notificationLockChain
+  notificationLockChain = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await prev
+  try {
+    return await fn()
+  } finally {
+    release()
+  }
+}
+
+function mapPmNotificationRow(r: any[], rowIndex: number): PmNotificationRecord {
+  const rawType = String(r[1] ?? "ORDER_PLACED").trim()
+  const type: PmNotificationType =
+    rawType === "CANCELLATION_REQUESTED" || rawType === "ORDER_CANCELLED"
+      ? rawType
+      : "ORDER_PLACED"
+  return {
+    rowIndex,
+    notificationId: String(r[0] ?? "").trim(),
+    type,
+    title: String(r[2] ?? "").trim(),
+    message: String(r[3] ?? "").trim(),
+    orderId: String(r[4] ?? "").trim(),
+    customerName: String(r[5] ?? "").trim(),
+    isRead: parseSheetBool(r[6]),
+    createdAt: String(r[7] ?? "").trim(),
+    readAt: String(r[8] ?? "").trim(),
+  }
+}
+
+export async function getPmNotifications(): Promise<PmNotificationRecord[]> {
+  if (!isSheetsConfigured()) return []
+  try {
+    await ensureAllSheetsInitialized()
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId,
+      range: "Notifications!A2:I",
+    })
+    const rows = res.data.values ?? []
+    return rows
+      .map((r, i) => mapPmNotificationRow(r, i + 2))
+      .filter((n) => Boolean(n.notificationId))
+      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+  } catch (err) {
+    console.error("Failed to fetch PM notifications:", err)
+    return []
+  }
+}
+
+export async function createPmNotification(params: {
+  idempotencyKey?: string
+  type: PmNotificationType
+  title: string
+  message: string
+  orderId: string
+  customerName: string
+  createdAt?: string
+}): Promise<PmNotificationRecord | null> {
+  if (!isSheetsConfigured()) return null
+  return withNotificationLock(async () => {
+    await ensureAllSheetsInitialized()
+    const existing = await getPmNotifications()
+    const notificationId =
+      params.idempotencyKey ||
+      `NTF-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
+
+    const duplicate = existing.find((n) => n.notificationId === notificationId)
+    if (duplicate) {
+      return duplicate
+    }
+
+    const now = params.createdAt || new Date().toISOString()
+    const record: PmNotificationRecord = {
+      notificationId,
+      type: params.type,
+      title: params.title,
+      message: params.message,
+      orderId: params.orderId,
+      customerName: params.customerName,
+      isRead: false,
+      createdAt: now,
+      readAt: "",
+    }
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: "Notifications!A:I",
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[
+          record.notificationId,
+          record.type,
+          record.title,
+          record.message,
+          record.orderId,
+          record.customerName,
+          "FALSE",
+          record.createdAt,
+          "",
+        ]],
+      },
+    })
+    return record
+  })
+}
+
+export async function updatePmNotificationReadStatus(
+  notificationId: string,
+  isRead: boolean
+): Promise<boolean> {
+  if (!isSheetsConfigured()) return false
+  return withNotificationLock(async () => {
+    const all = await getPmNotifications()
+    const target = all.find((n) => n.notificationId === notificationId)
+    if (!target || !target.rowIndex) return false
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    const readAt = isRead ? new Date().toISOString() : ""
+    await sheets.spreadsheets.values.update({
+      spreadsheetId,
+      range: `Notifications!G${target.rowIndex}:I${target.rowIndex}`,
+      valueInputOption: "RAW",
+      requestBody: {
+        values: [[isRead ? "TRUE" : "FALSE", target.createdAt, readAt]],
+      },
+    })
+    return true
+  })
+}
+
+export async function markAllPmNotificationsRead(): Promise<number> {
+  if (!isSheetsConfigured()) return 0
+  return withNotificationLock(async () => {
+    const all = await getPmNotifications()
+    const unread = all.filter((n) => !n.isRead && n.rowIndex)
+    if (unread.length === 0) return 0
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    const now = new Date().toISOString()
+
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: {
+        valueInputOption: "RAW",
+        data: unread.map((n) => ({
+          range: `Notifications!G${n.rowIndex}:I${n.rowIndex}`,
+          values: [["TRUE", n.createdAt, now]],
+        })),
+      },
+    })
+    return unread.length
+  })
+}
+
+export async function deletePmNotification(notificationId: string): Promise<boolean> {
+  if (!isSheetsConfigured()) return false
+  return withNotificationLock(async () => {
+    const all = await getPmNotifications()
+    const target = all.find((n) => n.notificationId === notificationId)
+    if (!target || !target.rowIndex) return false
+
+    const auth = getAuth()
+    const sheets = google.sheets({ version: "v4", auth })
+    const spreadsheetId = getSheetId()
+    const meta = await sheets.spreadsheets.get({ spreadsheetId })
+    const sheetObj = meta.data.sheets?.find((s) => s.properties?.title === "Notifications")
+    const sheetId = sheetObj?.properties?.sheetId
+    if (sheetId === undefined) return false
+
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId,
+      requestBody: {
+        requests: [
+          {
+            deleteDimension: {
+              range: {
+                sheetId,
+                dimension: "ROWS",
+                startIndex: target.rowIndex - 1,
+                endIndex: target.rowIndex,
+              },
+            },
+          },
+        ],
+      },
+    })
+    return true
+  })
 }

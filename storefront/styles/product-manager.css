@@ -40,6 +40,13 @@
   display: none;
 }
 
+.pm-desktop-notif-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
 .pm-sidebar-backdrop {
   display: none;
 }
@@ -507,6 +514,9 @@
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
+  .pm-desktop-notif-bar {
+    display: none;
+  }
   .pm-portal-shell {
     flex-direction: column;
     max-width: 100%;

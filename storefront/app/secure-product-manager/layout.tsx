@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { getProductManagerSession } from "@/lib/pm-auth"
 import "@/styles/product-manager.css"
 import PmSidebar from "./PmSidebar"
+import PmNotificationBell from "./PmNotificationBell"
 
 export const metadata = {
   title: "CLASPO Product Management Portal",
@@ -27,7 +28,12 @@ export default async function SecureProductManagerLayout({
       <PmSidebar userEmail={session.email} />
 
       {/* ── Main Work Area ── */}
-      <div className="pm-container">{children}</div>
+      <div className="pm-container">
+        <div className="pm-desktop-notif-bar">
+          <PmNotificationBell variant="desktop" />
+        </div>
+        {children}
+      </div>
     </div>
   )
 }

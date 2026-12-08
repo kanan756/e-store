@@ -5,6 +5,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
 import LogoutButton from "./LogoutButton"
+import PmNotificationBell from "./PmNotificationBell"
 
 interface PmSidebarProps {
   userEmail: string
@@ -106,6 +107,17 @@ const NAV_ITEMS = [
       </svg>
     ),
   },
+  {
+    href: "/secure-product-manager/notifications",
+    label: "Notifications",
+    exact: false,
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+      </svg>
+    ),
+  },
 ]
 
 export default function PmSidebar({ userEmail }: PmSidebarProps) {
@@ -137,7 +149,7 @@ export default function PmSidebar({ userEmail }: PmSidebarProps) {
         <div className="pm-mobile-brand">
           <div style={{ position: "relative", width: 96, height: 28 }}>
             <Image
-              src="/images/claspo-latest-logo.png"
+              src="/images/claspo-latest-logo-white.png"
               alt="CLASPO"
               fill
               style={{ objectFit: "contain" }}
@@ -147,26 +159,29 @@ export default function PmSidebar({ userEmail }: PmSidebarProps) {
           <span className="pm-sidebar-tag">Portal</span>
         </div>
 
-        <button
-          type="button"
-          className="pm-mobile-menu-btn"
-          onClick={() => setMobileOpen((prev) => !prev)}
-          aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
-          aria-expanded={mobileOpen}
-        >
-          {mobileOpen ? (
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          ) : (
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <line x1="3" y1="6" x2="21" y2="6" />
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <line x1="3" y1="18" x2="21" y2="18" />
-            </svg>
-          )}
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <PmNotificationBell variant="mobile" />
+          <button
+            type="button"
+            className="pm-mobile-menu-btn"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileOpen}
+          >
+            {mobileOpen ? (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            ) : (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Mobile Backdrop */}
@@ -183,7 +198,7 @@ export default function PmSidebar({ userEmail }: PmSidebarProps) {
         <div className="pm-sidebar-header">
           <div style={{ position: "relative", width: 110, height: 32 }}>
             <Image
-              src="/images/claspo-latest-logo.png"
+              src="/images/claspo-latest-logo-white.png"
               alt="CLASPO"
               fill
               style={{ objectFit: "contain" }}
