@@ -115,9 +115,9 @@ export default function ReturnsClient() {
     <div style={{ padding: "24px 28px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 24 }}>
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 800, color: "#111827", margin: 0 }}>Return Orders</h1>
+          <h1 style={{ fontSize: 24, fontWeight: 800, color: "#111827", margin: 0 }}>Return &amp; Cancellation Orders</h1>
           <p style={{ fontSize: 13.5, color: "#6B7280", margin: "4px 0 0" }}>
-            Review customer return requests, verify returned items, and issue CLASPO Wallet credits.
+            Review customer return and cancellation requests, process Delhivery shipment cancellations, and issue CLASPO Wallet credits.
           </p>
         </div>
         <select
@@ -173,6 +173,18 @@ export default function ReturnsClient() {
                   <div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <span style={{ fontFamily: "monospace", fontWeight: 700, color: "#F36B12" }}>{r.returnId}</span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 800,
+                          padding: "2px 8px",
+                          borderRadius: 999,
+                          background: r.requestType === "Cancellation" ? "#FEF2F2" : "#FFF7ED",
+                          color: r.requestType === "Cancellation" ? "#B91C1C" : "#C2410C",
+                        }}
+                      >
+                        {r.requestType === "Cancellation" ? "Cancellation" : "Return"}
+                      </span>
                       <span style={{ fontSize: 12, color: "#6B7280" }}>Order: {r.orderId}</span>
                       <span
                         style={{
@@ -335,48 +347,58 @@ export default function ReturnsClient() {
             </div>
 
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "flex-end" }}>
-              {selected.returnStatus === "Requested" && (
-                <button
-                  type="button"
-                  disabled={updating}
-                  onClick={() => handleTransition(selected.returnId, "Approved")}
-                  style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#2563EB", color: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
-                >
-                  Approve Return
-                </button>
-              )}
-              {selected.returnStatus === "Approved" && (
-                <button
-                  type="button"
-                  disabled={updating}
-                  onClick={() => handleTransition(selected.returnId, "Return Received")}
-                  style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#7C3AED", color: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
-                >
-                  Mark Return Received
-                </button>
-              )}
-              {selected.returnStatus === "Return Received" && (
-                <button
-                  type="button"
-                  disabled={updating}
-                  onClick={() => handleTransition(selected.returnId, "Wallet Credited")}
-                  style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#059669", color: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
-                >
-                  Complete &amp; Credit Wallet
-                </button>
-              )}
-              {(selected.returnStatus === "Requested" ||
-                selected.returnStatus === "Approved" ||
-                selected.returnStatus === "Return Received") && (
-                <button
-                  type="button"
-                  disabled={updating}
-                  onClick={() => handleTransition(selected.returnId, "Rejected")}
-                  style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#DC2626", color: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
-                >
-                  Reject Return
-                </button>
-              )}
+              {(() => {
+                const isCancel = selected.requestType === "Cancellation"
+                return (
+                  <>
+                    {selected.returnStatus === "Requested" && (
+                      <button
+                        type="button"
+                        disabled={updating}
+                        onClick={() => handleTransition(selected.returnId, "Approved")}
+                        style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#2563EB", color: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
+                      >
+                        {isCancel ? "Approve Cancellation" : "Approve Return"}
+                      </button>
+                    )}
+                    {selected.returnStatus === "Approved" && (
+                      <button
+                        type="button"
+                        disabled={updating}
+                        onClick={() => handleTransition(selected.returnId, "Return Received")}
+                        style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#7C3AED", color: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
+                      >
+                        {isCancel ? "Mark Cancellation Processing" : "Mark Return Received"}
+                      </button>
+                    )}
+                    {((isCancel && selected.returnStatus === "Approved") ||
+                      selected.returnStatus === "Return Received") && (
+                      <button
+                        type="button"
+                        disabled={updating}
+                        onClick={() => handleTransition(selected.returnId, "Wallet Credited")}
+                        style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#059669", color: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
+                      >
+                        {isCancel
+                          ? "Complete Cancellation & Credit Wallet"
+                          : "Complete & Credit Wallet"}
+                      </button>
+                    )}
+                    {(selected.returnStatus === "Requested" ||
+                      selected.returnStatus === "Approved" ||
+                      selected.returnStatus === "Return Received") && (
+                      <button
+                        type="button"
+                        disabled={updating}
+                        onClick={() => handleTransition(selected.returnId, "Rejected")}
+                        style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: "#DC2626", color: "#FFFFFF", fontWeight: 700, cursor: "pointer" }}
+                      >
+                        {isCancel ? "Reject Cancellation" : "Reject Return"}
+                      </button>
+                    )}
+                  </>
+                )
+              })()}
             </div>
           </div>
         </div>

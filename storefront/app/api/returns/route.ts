@@ -17,8 +17,9 @@ export const RETURN_WINDOW_DAYS = 7
 
 const createReturnSchema = z.object({
   orderId: z.string().trim().min(1, "Order ID is required."),
-  returnReason: z.string().trim().min(2, "Please select a return reason.").max(120).transform(stripEmoji),
-  returnDescription: z.string().trim().min(5, "Please describe the issue (at least 5 characters).").max(2000).transform(stripEmoji),
+  requestType: z.enum(["Return", "Cancellation"]).optional().default("Return"),
+  returnReason: z.string().trim().min(2, "Please select a reason.").max(120).transform(stripEmoji),
+  returnDescription: z.string().trim().min(5, "Please provide additional details (at least 5 characters).").max(2000).transform(stripEmoji),
   supportingImages: z.array(z.string().url()).max(5).optional().default([]),
 })
 
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
 
     const {
       orderId,
+      requestType,
       returnReason,
       returnDescription,
       supportingImages,
@@ -79,23 +81,33 @@ export async function POST(request: Request) {
     }
 
     const status = (order.orderStatus || order.status || "").trim()
-    if (status !== "Collected by Customer" && status !== "Delivered") {
-      return NextResponse.json(
-        { error: "Returns are only eligible after the order has been delivered and collected." },
-        { status: 400 }
-      )
-    }
+    if (requestType === "Cancellation") {
+      const cancellableStatuses = ["Pending", "Processing", "Accepted", "Packing", "Ready to Ship"]
+      if (!cancellableStatuses.includes(status)) {
+        return NextResponse.json(
+          { error: "This order can no longer be cancelled at its current fulfillment stage." },
+          { status: 400 }
+        )
+      }
+    } else {
+      if (status !== "Collected by Customer" && status !== "Delivered") {
+        return NextResponse.json(
+          { error: "Returns are only eligible after the order has been delivered and collected." },
+          { status: 400 }
+        )
+      }
 
-    const deliveredAnchor = order.collectedAt || order.updatedAt || order.createdAt
-    if (deliveredAnchor) {
-      const deliveredDate = new Date(deliveredAnchor)
-      if (!Number.isNaN(deliveredDate.getTime())) {
-        const elapsedDays = (Date.now() - deliveredDate.getTime()) / (1000 * 60 * 60 * 24)
-        if (elapsedDays > RETURN_WINDOW_DAYS) {
-          return NextResponse.json(
-            { error: `The ${RETURN_WINDOW_DAYS}-day return window for this order has expired.` },
-            { status: 400 }
-          )
+      const deliveredAnchor = order.collectedAt || order.updatedAt || order.createdAt
+      if (deliveredAnchor) {
+        const deliveredDate = new Date(deliveredAnchor)
+        if (!Number.isNaN(deliveredDate.getTime())) {
+          const elapsedDays = (Date.now() - deliveredDate.getTime()) / (1000 * 60 * 60 * 24)
+          if (elapsedDays > RETURN_WINDOW_DAYS) {
+            return NextResponse.json(
+              { error: `The ${RETURN_WINDOW_DAYS}-day return window for this order has expired.` },
+              { status: 400 }
+            )
+          }
         }
       }
     }
@@ -144,14 +156,22 @@ export async function POST(request: Request) {
       totalOrderedUnits = 1
     }
 
-    // Use eligible full-order merchandise amount from original order records
+    // Use eligible full-order amount from original order records
+    const isPaid = (order.paymentStatus || "").trim().toLowerCase() === "paid"
+    const paidTotal = Math.round((Number(order.totalAmount || order.amount || 0) + Number(order.discount || 0)) * 100) / 100
     const orderRecordSubtotal = Number(order.subtotal) > 0 ? Number(order.subtotal) : Number(order.totalAmount || order.amount || 0)
     const requestedAmount =
-      Math.round(
-        (orderRecordSubtotal > 0 ? orderRecordSubtotal : calculatedItemsSubtotal) * 100
-      ) / 100
+      requestType === "Cancellation"
+        ? isPaid
+          ? paidTotal > 0
+            ? paidTotal
+            : Math.round((orderRecordSubtotal > 0 ? orderRecordSubtotal : calculatedItemsSubtotal) * 100) / 100
+          : 0
+        : Math.round(
+            (orderRecordSubtotal > 0 ? orderRecordSubtotal : calculatedItemsSubtotal) * 100
+          ) / 100
 
-    if (requestedAmount <= 0) {
+    if (requestType !== "Cancellation" && requestedAmount <= 0) {
       return NextResponse.json({ error: "Unable to verify eligible return amount for this order." }, { status: 400 })
     }
 
@@ -165,6 +185,7 @@ export async function POST(request: Request) {
       returnDescription,
       supportingImages,
       requestedAmount,
+      requestType,
     })
 
     // Best-effort notification email

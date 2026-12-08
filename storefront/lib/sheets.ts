@@ -394,6 +394,7 @@ export const STORE_SHEETS = {
     "ManagerRemarks",
     "CreatedAt",
     "UpdatedAt",
+    "RequestType",
   ],
   CustomerWallet: [
     "CustomerID",
@@ -4111,6 +4112,8 @@ export type ReturnStatus =
   | "Wallet Credited"
   | "Rejected"
 
+export type ReturnRequestType = "Return" | "Cancellation"
+
 export interface ReturnRequestRecord {
   rowIndex?: number
   returnId: string
@@ -4128,6 +4131,7 @@ export interface ReturnRequestRecord {
   managerRemarks: string
   createdAt: string
   updatedAt: string
+  requestType?: ReturnRequestType
 }
 
 export interface CustomerWalletRecord {
@@ -4485,7 +4489,7 @@ export async function getReturnRequests(filters?: {
 
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId,
-      range: "ReturnRequests!A2:O",
+      range: "ReturnRequests!A2:P",
     })
 
     const rows = res.data.values ?? []
@@ -4516,6 +4520,7 @@ export async function getReturnRequests(filters?: {
           managerRemarks: r[12] ?? "",
           createdAt: r[13] ?? "",
           updatedAt: r[14] ?? "",
+          requestType: String(r[15] ?? "").trim() === "Cancellation" ? "Cancellation" : "Return",
         }
       })
       .filter((x): x is ReturnRequestRecord => Boolean(x))
@@ -4552,19 +4557,27 @@ export async function createReturnRequest(params: {
   returnDescription: string
   supportingImages: string[]
   requestedAmount: number
+  requestType?: ReturnRequestType
 }): Promise<ReturnRequestRecord> {
   return withReturnLock(async () => {
     await ensureAllSheetsInitialized()
     const existing = await getReturnRequests({ orderId: params.orderId })
+    const requestType: ReturnRequestType =
+      params.requestType === "Cancellation" ? "Cancellation" : "Return"
 
     const hasExistingOrderReturn = existing.some((r) => r.returnStatus !== "Rejected")
     if (hasExistingOrderReturn) {
-      throw new Error("A return request already exists for this order.")
+      throw new Error(
+        requestType === "Cancellation"
+          ? "A cancellation request already exists for this order."
+          : "A return request already exists for this order."
+      )
     }
 
     const now = new Date().toISOString()
+    const prefix = requestType === "Cancellation" ? "CXL" : "RET"
     const record: ReturnRequestRecord = {
-      returnId: `RET-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+      returnId: `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
       orderId: params.orderId,
       customerId: params.customerId,
       productId: params.productId,
@@ -4579,6 +4592,7 @@ export async function createReturnRequest(params: {
       managerRemarks: "",
       createdAt: now,
       updatedAt: now,
+      requestType,
     }
 
     const auth = getAuth()
@@ -4587,7 +4601,7 @@ export async function createReturnRequest(params: {
 
     await sheets.spreadsheets.values.append({
       spreadsheetId,
-      range: "ReturnRequests!A:O",
+      range: "ReturnRequests!A:P",
       valueInputOption: "RAW",
       requestBody: {
         values: [[
@@ -4606,6 +4620,7 @@ export async function createReturnRequest(params: {
           record.managerRemarks,
           record.createdAt,
           record.updatedAt,
+          record.requestType,
         ]],
       },
     })
@@ -4638,10 +4653,14 @@ export async function updateReturnRequestStatus(params: {
       throw new Error("Return request not found.")
     }
 
-    const allowed = VALID_RETURN_TRANSITIONS[current.returnStatus] ?? []
+    const isCancellation = current.requestType === "Cancellation"
+    const allowed =
+      isCancellation && current.returnStatus === "Approved"
+        ? (["Return Received", "Wallet Credited", "Rejected"] as ReturnStatus[])
+        : VALID_RETURN_TRANSITIONS[current.returnStatus] ?? []
     if (!allowed.includes(params.nextStatus)) {
       throw new Error(
-        `Invalid return status transition from "${current.returnStatus}" to "${params.nextStatus}".`
+        `Invalid ${isCancellation ? "cancellation" : "return"} status transition from "${current.returnStatus}" to "${params.nextStatus}".`
       )
     }
 
@@ -4664,21 +4683,25 @@ export async function updateReturnRequestStatus(params: {
 
     let walletCredited: { transactionId: string; availableBalance: number; alreadyProcessed: boolean } | undefined
     if (params.nextStatus === "Wallet Credited") {
-      if (resolvedApprovedAmount <= 0) {
+      if (!isCancellation && resolvedApprovedAmount <= 0) {
         throw new Error("Approved return amount must be greater than zero before crediting wallet.")
       }
-      const creditRes = await creditCustomerWallet({
-        customerId: current.customerId,
-        amount: resolvedApprovedAmount,
-        referenceId: current.returnId,
-        orderId: current.orderId,
-        description: `Return credit for ${current.returnId} (Order ${current.orderId})`,
-        idempotencyKey: `WTX-RET-${current.returnId}`,
-      })
-      walletCredited = {
-        transactionId: creditRes.transaction.transactionId,
-        availableBalance: creditRes.availableBalance,
-        alreadyProcessed: creditRes.alreadyProcessed,
+      if (resolvedApprovedAmount > 0) {
+        const creditRes = await creditCustomerWallet({
+          customerId: current.customerId,
+          amount: resolvedApprovedAmount,
+          referenceId: current.returnId,
+          orderId: current.orderId,
+          description: isCancellation
+            ? `Cancellation refund for ${current.returnId} (Order ${current.orderId})`
+            : `Return credit for ${current.returnId} (Order ${current.orderId})`,
+          idempotencyKey: `${isCancellation ? "WTX-CXL" : "WTX-RET"}-${current.returnId}`,
+        })
+        walletCredited = {
+          transactionId: creditRes.transaction.transactionId,
+          availableBalance: creditRes.availableBalance,
+          alreadyProcessed: creditRes.alreadyProcessed,
+        }
       }
     }
 
@@ -4705,7 +4728,7 @@ export async function updateReturnRequestStatus(params: {
       },
     })
 
-    // Mark original order as "Order Returned" only once the return & wallet credit are completed
+    // Mark original order as "Order Returned" or "Cancelled" once completed
     if (params.nextStatus === "Wallet Credited") {
       try {
         invalidateOrdersCache()
@@ -4713,31 +4736,39 @@ export async function updateReturnRequestStatus(params: {
         const targetOrder = allOrders.find((o) => o.orderId === current.orderId)
         if (targetOrder?.rowIndex) {
           const prevStatus = targetOrder.orderStatus || targetOrder.status || "Collected by Customer"
-          await sheets.spreadsheets.values.update({
+          const targetOrderStatus = isCancellation ? "Cancelled" : "Order Returned"
+          const batchData: Array<{ range: string; values: (string | number)[][] }> = [
+            { range: `Orders!O${targetOrder.rowIndex}`, values: [[targetOrderStatus]] },
+            { range: `Orders!R${targetOrder.rowIndex}`, values: [[now]] },
+          ]
+          if (isCancellation) {
+            batchData.push({
+              range: `Orders!AT${targetOrder.rowIndex}:AV${targetOrder.rowIndex}`,
+              values: [["Cancelled", current.returnReason || "Cancelled via customer request", now]],
+            })
+          }
+          await sheets.spreadsheets.values.batchUpdate({
             spreadsheetId,
-            range: `Orders!O${targetOrder.rowIndex}`,
-            valueInputOption: "RAW",
-            requestBody: { values: [["Order Returned"]] },
-          })
-          await sheets.spreadsheets.values.update({
-            spreadsheetId,
-            range: `Orders!R${targetOrder.rowIndex}`,
-            valueInputOption: "RAW",
-            requestBody: { values: [[now]] },
+            requestBody: {
+              valueInputOption: "RAW",
+              data: batchData,
+            },
           })
           invalidateOrdersCache()
           await appendOrderStatusHistory({
             historyId: `HST-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
             orderId: targetOrder.orderId,
             previousStatus: prevStatus,
-            newStatus: "Order Returned",
+            newStatus: targetOrderStatus,
             changedAt: now,
             changedBy: "Product Management Portal",
-            remarks: `Full order return completed (${current.returnId}); ₹${resolvedApprovedAmount} credited to CLASPO Wallet.`,
+            remarks: isCancellation
+              ? `Order cancellation completed (${current.returnId})${resolvedApprovedAmount > 0 ? `; ₹${resolvedApprovedAmount} credited to CLASPO Wallet.` : "."}`
+              : `Full order return completed (${current.returnId}); ₹${resolvedApprovedAmount} credited to CLASPO Wallet.`,
           }).catch(() => {})
         }
       } catch (orderUpdateErr) {
-        console.error("Failed to update order status to Order Returned:", orderUpdateErr)
+        console.error("Failed to update order status:", orderUpdateErr)
       }
     }
 
