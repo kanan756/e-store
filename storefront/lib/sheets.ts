@@ -185,6 +185,7 @@ export const REQUIRED_SHEETS = {
     "couponDiscountPercent",
     "couponDiscountAmount",
   ],
+  OrderSequence: ["orderId", "allocatedAt"],
   Coupons: [
     "CouponID",
     "CouponCode",
@@ -1569,29 +1570,71 @@ export async function cancelOrderByCustomer(
 }
 
 export async function generateNextOrderId(): Promise<string> {
-  invalidateOrdersCache()
-  const existingOrders = await getAllOrders().catch(() => [])
-  const used = new Set<string>()
-  let maxSeq = 0
-  for (const o of existingOrders) {
-    const id = (o.orderId || "").trim()
-    if (!id) continue
-    used.add(id)
-    const m = id.match(/^ORD-(\d{1,7})$/)
-    if (m) {
-      const seq = parseInt(m[1], 10)
-      if (Number.isFinite(seq) && seq > maxSeq) {
-        maxSeq = seq
-      }
-    }
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
   }
-  let next = maxSeq + 1
-  let candidate = `ORD-${String(next).padStart(5, "0")}`
-  while (used.has(candidate)) {
-    next++
-    candidate = `ORD-${String(next).padStart(5, "0")}`
+
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const sequenceBaseResult = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "OrderSequence!A2:B",
+  })
+  const sequenceRows = sequenceBaseResult.data.values ?? []
+  const ordersResult = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "Orders!A2:A",
+  })
+  const maxExistingSequence = (ordersResult.data.values ?? []).reduce((max, row) => {
+    const match = String(row[0] || "").trim().match(/^ORD-(\d{1,7})$/)
+    const value = match ? Number(match[1]) : 0
+    return Number.isSafeInteger(value) ? Math.max(max, value) : max
+  }, 0)
+
+  let missingLegacyRows = Math.max(0, maxExistingSequence - sequenceRows.length)
+  while (missingLegacyRows > 0) {
+    const batchSize = Math.min(missingLegacyRows, 1000)
+    await sheets.spreadsheets.values.append({
+      spreadsheetId,
+      range: "OrderSequence!A:B",
+      valueInputOption: "RAW",
+      insertDataOption: "INSERT_ROWS",
+      requestBody: {
+        values: Array.from({ length: batchSize }, (_, index) => [
+          `LEGACY-${sequenceRows.length + index + 1}`,
+          "LEGACY",
+        ]),
+      },
+    })
+    missingLegacyRows -= batchSize
   }
-  return candidate
+
+  const allocation = await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "OrderSequence!A:B",
+    valueInputOption: "RAW",
+    insertDataOption: "INSERT_ROWS",
+    requestBody: {
+      values: [["ALLOCATING", new Date().toISOString()]],
+    },
+  })
+  const appendedRow = Number(allocation.data.updates?.updatedRange?.match(/![A-Z]+(\d+)/i)?.[1])
+  if (!Number.isSafeInteger(appendedRow) || appendedRow < 3) {
+    throw new Error("Google Sheets did not return the allocated order sequence row.")
+  }
+
+  const nextSequence = appendedRow - 1
+  const orderId = `ORD-${String(nextSequence).padStart(5, "0")}`
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `OrderSequence!A${appendedRow}`,
+    valueInputOption: "RAW",
+    requestBody: { values: [[orderId]] },
+  })
+
+  return orderId
 }
 
 export async function appendOrder(orderData: {
@@ -1648,7 +1691,10 @@ export async function appendOrder(orderData: {
   couponDiscountAmount?: number
 }): Promise<string> {
   const orderId = orderData.orderId || (await generateNextOrderId())
-  const orderNumber = orderData.orderNumber || `CLS-${Date.now().toString().slice(-6)}`
+  const orderSequence = orderId.match(/^ORD-(\d{1,7})$/)?.[1]
+  const orderNumber = orderData.orderNumber || (orderSequence
+    ? `CLS-${orderSequence.padStart(5, "0")}`
+    : `CLS-${Date.now().toString().slice(-6)}`)
   const cleanEmail = orderData.email.trim().toLowerCase()
 
   // Try to associate with an existing user if userId wasn't provided

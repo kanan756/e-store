@@ -572,9 +572,6 @@ function OrderCard({
             <span style={{ fontFamily: "monospace", fontSize: 13, fontWeight: 700, color: "#F36B12" }}>
               {order.orderId}
             </span>
-            {order.orderNumber && (
-              <span style={{ fontSize: 12, color: "#6B7280" }}>#{order.orderNumber}</span>
-            )}
           </div>
           <div style={{ fontWeight: 700, fontSize: 15, color: "#111827", marginBottom: 8 }}>
             {products.length > 0
@@ -1574,10 +1571,13 @@ export default function TrackOrderClient() {
                     if (!res.ok || !data.success) {
                       throw new Error(data.error || "Failed to cancel order")
                     }
+                    const refundMessages = []
+                    if (data.refundIssued) refundMessages.push("Your Razorpay refund has been initiated.")
+                    if (data.walletCreditIssued) refundMessages.push("Your CLASPO Wallet funds have been returned.")
                     setCancelNotice(
-                      data.refundIssued
-                        ? `Order #${cancelModalOrder.orderId} cancelled. Your Razorpay refund has been initiated.`
-                        : `Order #${cancelModalOrder.orderId} has been cancelled.`
+                      data.refundError || data.walletCreditError
+                        ? `Order #${cancelModalOrder.orderId} cancelled, but a refund needs support follow-up. Please contact support.`
+                        : `Order #${cancelModalOrder.orderId} has been cancelled.${refundMessages.length ? ` ${refundMessages.join(" ")}` : ""}`
                     )
                     setCancelModalOrder(null)
                     void loadOrdersAndReturns(ordersPagination.page)

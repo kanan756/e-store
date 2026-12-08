@@ -7,6 +7,7 @@ import {
   cancelOrderByCustomer,
   getAllOrders,
   invalidateOrdersCache,
+  creditCustomerWallet,
   restoreStockForOrder,
 } from "@/lib/sheets"
 import { cancelDelhiveryShipment } from "@/lib/delhivery"
@@ -94,13 +95,22 @@ export async function POST(
     // 1. If a Delhivery shipment AWB was already created before pickup, cancel it
     if (order.awbNumber && order.bookingStatus !== "Cancelled") {
       try {
-        await cancelDelhiveryShipment({
+        const shipmentCancellation = await cancelDelhiveryShipment({
           awbNumber: order.awbNumber,
-          orderId,
           currentShipmentStatus: order.shipmentStatus,
         })
+        if (!shipmentCancellation.success || !shipmentCancellation.cancelled) {
+          return NextResponse.json(
+            { error: shipmentCancellation.error || "The carrier could not cancel this shipment. Please contact support." },
+            { status: 409 }
+          )
+        }
       } catch (err) {
         console.error("Delhivery pre-pickup cancellation warning:", err)
+        return NextResponse.json(
+          { error: "The carrier could not confirm shipment cancellation. Please contact support before retrying." },
+          { status: 502 }
+        )
       }
     }
 
@@ -157,6 +167,25 @@ export async function POST(
       }
     }
 
+    let walletCreditIssued = false
+    let walletCreditError: string | undefined
+    if (order.paymentStatus === "Paid" && order.discount > 0) {
+      try {
+        await creditCustomerWallet({
+          customerId: order.userId || sessionEmail,
+          amount: order.discount,
+          referenceId: `customer_cancel_${orderId}`,
+          orderId,
+          description: `Wallet refund for cancelled order ${orderId}`,
+          idempotencyKey: `WTX-CANCEL-${orderId}`,
+        })
+        walletCreditIssued = true
+      } catch (err: any) {
+        console.error("CLASPO Wallet refund failed on customer cancellation:", err)
+        walletCreditError = err?.message || "Wallet refund failed; support will process it manually."
+      }
+    }
+
     revalidatePath("/track-order")
     revalidatePath("/account")
     revalidatePath("/secure-product-manager/orders")
@@ -170,6 +199,8 @@ export async function POST(
       stockRestored,
       refundIssued,
       refundError,
+      walletCreditIssued,
+      walletCreditError,
     })
   } catch (err: any) {
     console.error("Customer order cancellation error:", err)

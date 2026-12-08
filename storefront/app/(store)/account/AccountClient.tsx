@@ -15,7 +15,6 @@ import { buildPaginationMeta, type PaginationMeta } from "@/lib/pagination"
 
 interface OrderItem {
   orderId: string
-  orderNumber?: string
   customerName: string
   email: string
   product: string
@@ -63,6 +62,51 @@ export default function AccountClient() {
     buildPaginationMeta(0, 1, 10)
   )
   const [ordersLoading, setOrdersLoading] = useState(true)
+  const [cancelOrder, setCancelOrder] = useState<OrderItem | null>(null)
+  const [cancelReason, setCancelReason] = useState("Ordered by mistake")
+  const [cancelCustomReason, setCancelCustomReason] = useState("")
+  const [cancelSaving, setCancelSaving] = useState(false)
+  const [cancelError, setCancelError] = useState("")
+  const [cancelNotice, setCancelNotice] = useState("")
+
+  const cancellableStatuses = ["Pending", "Processing", "Accepted", "Packing", "Ready to Ship"]
+
+  const submitOrderCancellation = async () => {
+    if (!cancelOrder) return
+    setCancelSaving(true)
+    setCancelError("")
+    try {
+      const reason = cancelReason === "Other"
+        ? cancelCustomReason.trim() || "Cancelled by customer"
+        : cancelReason
+      const response = await fetch(`/api/orders/${encodeURIComponent(cancelOrder.orderId)}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Unable to cancel this order.")
+      }
+
+      setOrders((current) => current.map((order) =>
+        order.orderId === cancelOrder.orderId ? { ...order, status: "Cancelled" } : order
+      ))
+      const refundMessages = []
+      if (data.refundIssued) refundMessages.push("Your Razorpay refund has been initiated.")
+      if (data.walletCreditIssued) refundMessages.push("Your CLASPO Wallet funds have been returned.")
+      const refundNeedsHelp = data.refundError || data.walletCreditError
+      setCancelNotice(refundNeedsHelp
+        ? `Order cancelled, but a refund needs support follow-up. Please contact support with order ${cancelOrder.orderId}.`
+        : `Order ${cancelOrder.orderId} has been cancelled.${refundMessages.length ? ` ${refundMessages.join(" ")}` : ""}`
+      )
+      setCancelOrder(null)
+    } catch (error: any) {
+      setCancelError(error?.message || "Unable to cancel this order.")
+    } finally {
+      setCancelSaving(false)
+    }
+  }
 
   const fetchAccountOrdersPage = (email: string, targetPage: number) => {
     setOrdersLoading(true)
@@ -589,6 +633,12 @@ export default function AccountClient() {
                   Real-time status of your purchases with CLASPO.
                 </p>
 
+                {cancelNotice && (
+                  <div role="status" style={{ padding: "12px 16px", marginBottom: 18, borderRadius: 8, background: "#ECFDF5", border: "1px solid #A7F3D0", color: "#065F46", fontSize: 14 }}>
+                    {cancelNotice}
+                  </div>
+                )}
+
                 {ordersLoading ? (
                   <div style={{ textAlign: "center", padding: "40px 0" }}>
                     <ClaspoLoader size={180} message="Loading your orders…" />
@@ -634,7 +684,7 @@ export default function AccountClient() {
                       >
                         <div>
                           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                            <span style={{ fontWeight: 800, color: "#17191C", fontSize: 15 }}>#{o.orderNumber || o.orderId}</span>
+                            <span style={{ fontWeight: 800, color: "#17191C", fontSize: 15 }}>#{o.orderId}</span>
                             <span
                               style={{
                                 fontSize: 12,
@@ -677,7 +727,7 @@ export default function AccountClient() {
                           <div style={{ fontSize: 14, color: "#747474", marginTop: 4 }}>{o.product}</div>
                         </div>
 
-                        <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                           <div style={{ textAlign: "right" }}>
                             <div style={{ fontSize: 17, fontWeight: 900, color: "#17191C" }}>
                               {formatPrice(o.amount)}
@@ -698,6 +748,20 @@ export default function AccountClient() {
                           >
                             Track &rarr;
                           </Link>
+                          {cancellableStatuses.includes(o.status) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCancelOrder(o)
+                                setCancelReason("Ordered by mistake")
+                                setCancelCustomReason("")
+                                setCancelError("")
+                              }}
+                              style={{ padding: "8px 12px", background: "#FFFFFF", border: "1px solid #FCA5A5", borderRadius: 8, fontSize: 13, fontWeight: 700, color: "#B91C1C", cursor: "pointer" }}
+                            >
+                              Cancel
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -830,6 +894,59 @@ export default function AccountClient() {
           </div>
         </div>
       </div>
+
+      {cancelOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="account-cancel-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !cancelSaving) setCancelOrder(null)
+          }}
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(17, 24, 39, 0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+        >
+          <div style={{ width: "100%", maxWidth: 460, padding: 24, borderRadius: 12, background: "#FFFFFF", boxShadow: "0 24px 60px rgba(0,0,0,0.25)" }}>
+            <h2 id="account-cancel-title" style={{ margin: "0 0 8px", color: "#17191C", fontSize: 19, fontWeight: 800 }}>
+              Cancel order {cancelOrder.orderId}?
+            </h2>
+            <p style={{ margin: "0 0 18px", color: "#5F6368", fontSize: 14, lineHeight: 1.5 }}>
+              You can cancel before the order ships. Eligible Razorpay payments are refunded automatically; your bank may take 5–7 business days to show the refund.
+            </p>
+            <label htmlFor="account-cancel-reason" style={{ display: "block", marginBottom: 6, color: "#343A40", fontSize: 13, fontWeight: 700 }}>
+              Reason for cancellation
+            </label>
+            <select
+              id="account-cancel-reason"
+              value={cancelReason}
+              onChange={(event) => setCancelReason(event.target.value)}
+              style={{ width: "100%", padding: "10px 12px", border: "1px solid #D1D5DB", borderRadius: 8, background: "#FFFFFF", fontSize: 14 }}
+            >
+              {["Ordered by mistake", "Found a better price", "Need to change address / phone", "Delivery taking too long", "Other"].map((reason) => (
+                <option key={reason} value={reason}>{reason}</option>
+              ))}
+            </select>
+            {cancelReason === "Other" && (
+              <textarea
+                value={cancelCustomReason}
+                onChange={(event) => setCancelCustomReason(event.target.value)}
+                maxLength={500}
+                rows={3}
+                placeholder="Tell us why you are cancelling"
+                style={{ width: "100%", boxSizing: "border-box", marginTop: 10, padding: "10px 12px", border: "1px solid #D1D5DB", borderRadius: 8, font: "inherit", resize: "vertical" }}
+              />
+            )}
+            {cancelError && <p role="alert" style={{ margin: "12px 0 0", color: "#B91C1C", fontSize: 13 }}>{cancelError}</p>}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 20 }}>
+              <button type="button" disabled={cancelSaving} onClick={() => setCancelOrder(null)} style={{ padding: "10px 14px", border: "1px solid #D1D5DB", borderRadius: 8, background: "#FFFFFF", color: "#374151", fontWeight: 700, cursor: "pointer" }}>
+                Keep order
+              </button>
+              <button type="button" disabled={cancelSaving} onClick={submitOrderCancellation} style={{ padding: "10px 14px", border: "none", borderRadius: 8, background: "#DC2626", color: "#FFFFFF", fontWeight: 700, cursor: cancelSaving ? "not-allowed" : "pointer", opacity: cancelSaving ? 0.65 : 1 }}>
+                {cancelSaving ? "Cancelling…" : "Confirm cancellation"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

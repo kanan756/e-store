@@ -92,6 +92,7 @@ const REQUIRED_SHEETS = {
     'createdAt',
     'updatedAt',
   ],
+  OrderSequence: ['orderId', 'allocatedAt'],
   'User Activity': [
     'activityId',
     'userId',
