@@ -74,7 +74,7 @@ export default function FreeShippingBanner({ variant }: FreeShippingBannerProps)
           }}
         >
           <TruckIcon size={17} />
-          <span>FREE SHIPPING ON ORDERS ABOVE ₹899!</span>
+          <span>FREE SHIPPING ON ORDERS OF ₹899 &amp; ABOVE!</span>
         </Link>
 
         <button
@@ -147,10 +147,10 @@ export default function FreeShippingBanner({ variant }: FreeShippingBannerProps)
               letterSpacing: "0.01em",
             }}
           >
-            GET FREE SHIPPING ON PURCHASES ABOVE ₹899!
+            GET FREE SHIPPING ON PURCHASES OF ₹899 &amp; ABOVE!
           </div>
           <div style={{ fontSize: 13, fontWeight: 600, color: "#303638", marginTop: 2 }}>
-            Standard delivery charges apply on orders of ₹899 or below.
+            Standard delivery charges apply on orders below ₹899.
           </div>
         </div>
       </div>
@@ -197,7 +197,7 @@ export default function FreeShippingBanner({ variant }: FreeShippingBannerProps)
           letterSpacing: "0.01em",
         }}
       >
-        GET FREE SHIPPING ON PURCHASES ABOVE ₹899!
+        GET FREE SHIPPING ON PURCHASES OF ₹899 &amp; ABOVE!
       </span>
     </div>
   )
