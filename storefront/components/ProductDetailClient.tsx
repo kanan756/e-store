@@ -557,6 +557,9 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                 className="pd-img-main"
                 style={{
                   position: "relative",
+                  width: "90%",
+                  margin: "0 auto",
+                  padding: 12,
                   background: "#F9FAFB",
                   border: "1px solid #E5E5E5",
                   borderRadius: 12,
@@ -564,7 +567,7 @@ export default function ProductDetailClient({ product }: { product: Product }) {
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  minHeight: 400,
+                  minHeight: 360,
                   aspectRatio: "4 / 3",
                 }}
               >
