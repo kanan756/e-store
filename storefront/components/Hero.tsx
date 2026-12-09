@@ -15,25 +15,25 @@ export interface ActiveHeroCoupon {
 
 const HERO_SLIDES = [
   {
-    title: "Vacuum Bag — Airtight Space Saver",
+    title: "CLASPO Vacuum Storage Bags with Pump",
     subtitle: "Compress blankets, quilts & seasonal clothes cleanly",
     href: "/products/vacuum-bag",
-    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796105982/claspo/products/prod_1795526951968/images/vacuum_bag_primary.jpg",
-    tag: "Up to 80% Space Saver",
+    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796816195/claspo/products/prod_1795526951968/images/amz_vb_01.jpg",
+    tag: "Creates 4x More Space",
   },
   {
-    title: "Water Shower Filter — Cleaner Daily Showers",
-    subtitle: "Multi-stage filtration for softer skin & hair comfort",
-    href: "/products/water-shower-filter",
-    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796105986/claspo/products/prod_water_shower_filter/images/water_shower_filter_primary.jpg",
-    tag: "Multi-Stage Filter",
+    title: "Microfiber Cleaning Cloth (340 GSM)",
+    subtitle: "Lint-free & scratch-free 40x40 cm towels for car, glass & home",
+    href: "/products/microfiber-towel",
+    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796816207/claspo/products/prod_1795602989601/images/amz_mt_01.jpg",
+    tag: "340 GSM Pack of 4",
   },
   {
-    title: "Car Care Kit — All-in-One Vehicle Detailing",
-    subtitle: "Wash mitt, detailing towels, brushes & applicator pads",
-    href: "/products/car-care-kit",
-    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796105987/claspo/products/prod_car_care_kit/images/car_care_kit_primary.jpg",
-    tag: "Complete Detailing Kit",
+    title: "Wall Hooks for Hanging Strong",
+    subtitle: "No-drill transparent nail hooks for frames, clocks & kitchen",
+    href: "/products/wall-hooks-nail-hook-transparent",
+    img: "https://res.cloudinary.com/zix98rqa/image/upload/v1796816231/claspo/products/prod_amz_hooks_transparent/images/amz_ht_01.jpg",
+    tag: "Damage-Free Mount",
   },
 ]
 

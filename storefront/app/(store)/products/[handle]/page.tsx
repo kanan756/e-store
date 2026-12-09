@@ -19,7 +19,7 @@ interface PageProps {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { handle } = await params
   const product = await getProductByHandle(handle)
-  if (!product) return { title: "Product Not Found" }
+  if (!product || product.status === "Inactive") return { title: "Product Not Found" }
 
   return {
     title: product.name,
@@ -36,7 +36,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
   const { handle } = await params
   const product = await getProductByHandle(handle)
 
-  if (!product) notFound()
+  if (!product || product.status === "Inactive") notFound()
 
   // Never expose Active Stock to customer-facing pages
   const { activeStock: _a, colors, ...rest } = product

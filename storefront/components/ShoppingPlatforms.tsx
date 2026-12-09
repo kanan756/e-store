@@ -40,7 +40,7 @@ const PLATFORMS = [
     name: "Flipkart",
     badge: "Official Store",
     desc: "Browse CLASPO vacuum storage bags, adhesive hooks, towels, and care essentials on Flipkart.",
-    href: "https://flipkart.com",
+    href: "https://www.flipkart.com/claspo-vacuum-storage-bag-high-volume-bags-travel-bags/p/itm528371caea0c9?pid=SVBHZZAGE2HEGMRM&lid=LSTSVBHZZAGE2HEGMRMJAVUZV&marketplace=FLIPKART&q=claspo+vacuum+bag&store=search.flipkart.com&srno=s_1_2&otracker=AS_Query_OrganicAutoSuggest_1_12_na_na_na&otracker1=AS_Query_OrganicAutoSuggest_1_12_na_na_na&fm=search-autosuggest&iid=0c98199b-83ec-46b8-8a82-877fdfbc7490.SVBHZZAGE2HEGMRM.SEARCH&ppt=sp&ppn=sp&ssid=vjjzs6khps0000001796820040998&qH=3906d7885a422497&ov_redirect=true&ov_redirect=true",
     logo: <FlipkartLogo />,
   },
   {
