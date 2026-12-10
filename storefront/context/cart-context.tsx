@@ -342,23 +342,22 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const removeItem = useCallback((id: string, colorName?: string | null, packKey?: string | null) => {
     const targetColorKey = normalizeColorKey(colorName)
-    let removedItemName = ""
-    setItems((prev) =>
-      prev.filter((i) => {
-        const matchesId = i.id === id || i.productId === id
-        if (!matchesId) return true
-        if (colorName !== undefined) {
-          const matchColor = normalizeColorKey(i.selectedColor?.name) === targetColorKey
-          if (!matchColor) return true
-        }
-        if (packKey !== undefined) {
-          const matchPack = normalizePackKey(i.selectedPack) === normalizePackKey(packKey)
-          if (!matchPack) return true
-        }
-        removedItemName = i.name
+    const matchesRemoval = (i: CartItem) => {
+      const matchesId = i.id === id || i.productId === id
+      if (!matchesId) return false
+      if (colorName !== undefined && normalizeColorKey(i.selectedColor?.name) !== targetColorKey) {
         return false
-      })
-    )
+      }
+      if (packKey !== undefined && normalizePackKey(i.selectedPack) !== normalizePackKey(packKey)) {
+        return false
+      }
+      return true
+    }
+
+    const removedItem = itemsRef.current.find(matchesRemoval)
+    if (!removedItem) return
+
+    setItems((prev) => prev.filter((i) => !matchesRemoval(i)))
     setPriceChanges((prev) => prev.filter((c) => c.id !== id && c.productId !== id))
 
     // Log important business activity to server / Google Sheets when authenticated
@@ -368,9 +367,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           activityType: "CART_REMOVE",
-          description: `Removed ${removedItemName || id} from cart`,
-          productId: id,
-          productName: removedItemName,
+          description: `Removed ${removedItem.name} (Qty: ${removedItem.quantity}) from cart`,
+          productId: removedItem.productId || removedItem.id,
+          productName: removedItem.name,
+          idempotencyKey: `CART_REMOVE:${id}:${Date.now()}`,
         }),
       }).catch(() => {})
     }
@@ -390,9 +390,26 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       return true
     }
 
+    const existing = itemsRef.current.find(matchesTarget)
+
     if (quantity < 1) {
       setItems((prev) => prev.filter((i) => !matchesTarget(i)))
+      if (status === "authenticated" && existing) {
+        fetch("/api/activity", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            activityType: "CART_REMOVE",
+            description: `Removed ${existing.name} (Qty: ${existing.quantity}) from cart`,
+            productId: existing.productId || existing.id,
+            productName: existing.name,
+            idempotencyKey: `CART_REMOVE:${id}:${Date.now()}`,
+          }),
+        }).catch(() => {})
+      }
     } else {
+      const cappedNext =
+        existing?.stock != null && existing.stock > 0 ? Math.min(quantity, existing.stock) : quantity
       setItems((prev) =>
         prev.map((i) => {
           if (!matchesTarget(i)) return i
@@ -400,8 +417,24 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           return { ...i, quantity: capped }
         })
       )
+      if (status === "authenticated" && existing && cappedNext !== existing.quantity) {
+        const diff = cappedNext - existing.quantity
+        const activityType = diff > 0 ? "CART_ADD" : "CART_REMOVE"
+        const absDiff = Math.abs(diff)
+        fetch("/api/activity", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            activityType,
+            description: `${diff > 0 ? "Added" : "Removed"} ${existing.name} (Qty: ${absDiff}) ${diff > 0 ? "to" : "from"} cart`,
+            productId: existing.productId || existing.id,
+            productName: existing.name,
+            idempotencyKey: `${activityType}:${id}:${Date.now()}`,
+          }),
+        }).catch(() => {})
+      }
     }
-  }, [])
+  }, [status])
 
   const clearCart = useCallback(() => {
     setItems([])

@@ -1,17 +1,10 @@
-import { getProductMetrics, getProducts, invalidateProductsCache } from "@/lib/sheets"
-import DashboardClient from "./DashboardClient"
+import { getTodayBusinessAnalytics } from "@/lib/sheets"
+import AnalyticsDashboardClient from "./AnalyticsDashboardClient"
 
 export const dynamic = "force-dynamic"
 
 export default async function ProductManagerHomePage() {
-  invalidateProductsCache()
-  const metrics = await getProductMetrics()
-  const initialProducts = await getProducts(true)
+  const initialAnalytics = await getTodayBusinessAnalytics(true)
 
-  return (
-    <DashboardClient
-      initialMetrics={metrics}
-      initialProducts={initialProducts}
-    />
-  )
+  return <AnalyticsDashboardClient initialAnalytics={initialAnalytics} />
 }

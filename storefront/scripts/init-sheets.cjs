@@ -187,6 +187,13 @@ const REQUIRED_SHEETS = {
     'utmCampaign',
     'timestamp',
   ],
+  DailyAnalytics: [
+    'dateIST',
+    'totalVisits',
+    'uniqueVisitors',
+    'hourlyVisitsJson',
+    'updatedAt',
+  ],
 };
 
 async function run() {
