@@ -1,6 +1,26 @@
 "use client"
 
-import { useState, useRef } from "react"
+import { useState, useRef, useEffect, useCallback } from "react"
+import Script from "next/script"
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        container: HTMLElement,
+        options: {
+          sitekey: string
+          theme?: "light" | "dark" | "auto"
+          callback?: (token: string) => void
+          "expired-callback"?: () => void
+          "error-callback"?: () => void
+        }
+      ) => string
+      reset: (widgetId?: string) => void
+      remove: (widgetId?: string) => void
+    }
+  }
+}
 
 const s = {
   input: {
@@ -18,11 +38,59 @@ const s = {
   },
 }
 
-export default function ContactClient() {
+export default function ContactClient({ turnstileSiteKey = "" }: { turnstileSiteKey?: string }) {
   const [form, setForm] = useState({ name: "", email: "", phone: "", subject: "", message: "", honeypot: "" })
   const [status, setStatus] = useState<"idle" | "sending" | "success" | "error">("idle")
+  const [turnstileToken, setTurnstileToken] = useState("")
+  const [widgetReady, setWidgetReady] = useState(false)
   const isSubmitting = useRef(false)
+  const widgetRef = useRef<HTMLDivElement | null>(null)
+  const widgetIdRef = useRef<string | null>(null)
   const [errorMsg, setErrorMsg] = useState("")
+
+  const renderWidget = useCallback(() => {
+    if (!turnstileSiteKey || !widgetRef.current || !window.turnstile) return false
+    if (widgetIdRef.current) return true
+    widgetIdRef.current = window.turnstile.render(widgetRef.current, {
+      sitekey: turnstileSiteKey,
+      theme: "light",
+      callback: (token: string) => {
+        setTurnstileToken(token)
+        setErrorMsg("")
+      },
+      "expired-callback": () => {
+        setTurnstileToken("")
+      },
+      "error-callback": () => {
+        setTurnstileToken("")
+        setErrorMsg("Cloudflare Turnstile failed to load. Check that localhost is allowed in your Turnstile widget settings.")
+      },
+    })
+    setWidgetReady(true)
+    return true
+  }, [turnstileSiteKey])
+
+  useEffect(() => {
+    if (!turnstileSiteKey || status === "success") return
+    if (renderWidget()) return
+
+    const timer = window.setInterval(() => {
+      if (renderWidget()) {
+        window.clearInterval(timer)
+      }
+    }, 150)
+
+    return () => window.clearInterval(timer)
+  }, [turnstileSiteKey, status, renderWidget])
+
+  useEffect(() => {
+    return () => {
+      if (widgetIdRef.current && window.turnstile) {
+        window.turnstile.remove(widgetIdRef.current)
+        widgetIdRef.current = null
+      }
+    }
+  }, [])
 
   const set = (field: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [field]: e.target.value }))
@@ -31,6 +99,12 @@ export default function ContactClient() {
     e.preventDefault()
     if (isSubmitting.current) return
 
+    if (turnstileSiteKey && !turnstileToken) {
+      setErrorMsg("Please complete the Cloudflare verification before sending.")
+      setStatus("error")
+      return
+    }
+
     isSubmitting.current = true
     setStatus("sending")
     setErrorMsg("")
@@ -38,15 +112,24 @@ export default function ContactClient() {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form }),
+        body: JSON.stringify({ ...form, turnstileToken }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
       setStatus("success")
       setForm({ name: "", email: "", phone: "", subject: "", message: "", honeypot: "" })
+      setTurnstileToken("")
+      if (widgetIdRef.current && window.turnstile) {
+        window.turnstile.remove(widgetIdRef.current)
+        widgetIdRef.current = null
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Something went wrong")
       setStatus("error")
+      setTurnstileToken("")
+      if (widgetIdRef.current && window.turnstile) {
+        window.turnstile.reset(widgetIdRef.current)
+      }
     } finally {
       isSubmitting.current = false
     }
@@ -54,6 +137,15 @@ export default function ContactClient() {
 
   return (
     <div id="contact" className="contact-page-wrap" style={{ minHeight: "100vh", paddingTop: 160, paddingBottom: 80 }}>
+      {turnstileSiteKey && (
+        <Script
+          src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+          strategy="afterInteractive"
+          onLoad={() => {
+            renderWidget()
+          }}
+        />
+      )}
       <div className="W">
         <div className="contact-layout" style={{ display: "grid", gridTemplateColumns: "1fr 1.8fr", gap: 80, alignItems: "start" }}>
 
@@ -188,6 +280,25 @@ export default function ContactClient() {
                     border: "1px solid rgba(239,68,68,0.3)", borderRadius: 8,
                     color: "#ef4444", fontSize: 14,
                   }}>{errorMsg}</div>
+                )}
+
+                {turnstileSiteKey && (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      minHeight: 65,
+                    }}
+                  >
+                    <div ref={widgetRef} />
+                    {!widgetReady && (
+                      <span style={{ fontSize: 12, color: "var(--textM)" }}>
+                        Loading security verification…
+                      </span>
+                    )}
+                  </div>
                 )}
 
                 <button

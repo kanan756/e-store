@@ -34,6 +34,7 @@ const schema = z.object({
   subject:  z.string().min(1, "Subject is required").transform(stripEmoji),
   message:  z.string().min(10, "Message must be at least 10 characters").transform(stripEmoji),
   honeypot: z.string().max(0, "Bot detected"),
+  turnstileToken: z.string().optional(),
 })
 
 export async function POST(request: Request) {
@@ -56,7 +57,35 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message }, { status: 400 })
     }
 
-    const { name, email, phone, subject, message } = parsed.data
+    const { name, email, phone, subject, message, turnstileToken } = parsed.data
+
+    // Verify Cloudflare Turnstile token when TURNSTILE_SECRET_KEY is configured
+    const turnstileSecret = (process.env.TURNSTILE_SECRET_KEY ?? "").trim()
+    if (turnstileSecret && !/your_|placeholder|xxxx/i.test(turnstileSecret)) {
+      if (!turnstileToken) {
+        return NextResponse.json(
+          { error: "Please complete the Cloudflare verification and try again." },
+          { status: 400 }
+        )
+      }
+      const verifyBody = new URLSearchParams({
+        secret: turnstileSecret,
+        response: turnstileToken,
+      })
+      const verifyRes = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: verifyBody.toString(),
+      })
+      const verifyData = await verifyRes.json()
+
+      if (!verifyData?.success) {
+        return NextResponse.json(
+          { error: "Captcha verification failed. Please try again." },
+          { status: 400 }
+        )
+      }
+    }
 
     // Escape all user-supplied strings before HTML template interpolation.
     // Newlines are converted to <br> AFTER escaping so the < > chars in
