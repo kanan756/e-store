@@ -277,6 +277,17 @@ export const REQUIRED_SHEETS = {
     "status",
     "createdAt",
   ],
+  ProductManagers: [
+    "managerId",
+    "email",
+    "passwordHash",
+    "role",
+    "isActive",
+    "tokenVersion",
+    "lastLoginAt",
+    "createdAt",
+    "updatedAt",
+  ],
 } as const
 
 export const STORE_SHEETS = {
@@ -485,6 +496,19 @@ export interface User {
 
 // Backward compatibility alias for customer references
 export type Customer = User
+
+export interface ProductManager {
+  rowIndex?: number
+  managerId: string
+  email: string
+  passwordHash: string
+  role: "product_manager"
+  isActive: boolean
+  tokenVersion: number
+  lastLoginAt: string
+  createdAt: string
+  updatedAt: string
+}
 
 export interface Order {
   rowIndex?: number
@@ -1127,6 +1151,150 @@ export const getCustomerByUsername = getUserByUsername
 export const getCustomerById = getUserById
 export const appendCustomer = appendUser
 export const updateCustomer = updateUser
+
+// ── Product Managers (Google Sheets) ──────────────────────────────────────────
+function sanitizeSheetText(value: string): string {
+  const cleaned = String(value ?? "").replace(/[\u0000-\u001F\u007F]/g, "").trim()
+  return /^[=+\-@]/.test(cleaned) ? `'${cleaned}` : cleaned
+}
+
+async function fetchAllProductManagersRaw(): Promise<ProductManager[]> {
+  if (!isSheetsConfigured()) {
+    return []
+  }
+
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "ProductManagers!A2:I",
+  })
+
+  const rows = res.data.values ?? []
+  return rows
+    .map((r, i) => ({
+      rowIndex: i + 2,
+      managerId: String(r[0] ?? "").trim(),
+      email: String(r[1] ?? "").trim().toLowerCase(),
+      passwordHash: String(r[2] ?? "").trim(),
+      role: (String(r[3] ?? "product_manager").trim() || "product_manager") as "product_manager",
+      isActive: String(r[4] ?? "true").trim().toLowerCase() === "true",
+      tokenVersion: Math.max(1, parseInt(String(r[5] ?? "1"), 10) || 1),
+      lastLoginAt: String(r[6] ?? "").trim(),
+      createdAt: String(r[7] ?? "").trim(),
+      updatedAt: String(r[8] ?? "").trim(),
+    }))
+    .filter((m) => m.managerId !== "" && m.email !== "")
+}
+
+export const getAllProductManagers = withTTL(fetchAllProductManagersRaw, 60_000)
+
+export async function getProductManagerByEmail(email: string): Promise<ProductManager | null> {
+  const cleanEmail = email.trim().toLowerCase()
+  if (!cleanEmail) return null
+  const managers = await getAllProductManagers()
+  return managers.find((m) => m.email === cleanEmail) || null
+}
+
+export async function updateProductManager(
+  managerId: string,
+  updates: Partial<Pick<ProductManager, "passwordHash" | "isActive" | "tokenVersion" | "lastLoginAt">>
+): Promise<boolean> {
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+
+  const now = new Date().toISOString()
+  await ensureAllSheetsInitialized()
+  const managers = await fetchAllProductManagersRaw()
+  const target = managers.find((m) => m.managerId === managerId)
+  if (!target || !target.rowIndex) {
+    return false
+  }
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const merged: ProductManager = { ...target, ...updates, updatedAt: now }
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `ProductManagers!A${target.rowIndex}:I${target.rowIndex}`,
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          sanitizeSheetText(merged.managerId),
+          sanitizeSheetText(merged.email.toLowerCase()),
+          merged.passwordHash.trim(),
+          "product_manager",
+          merged.isActive ? "true" : "false",
+          String(merged.tokenVersion),
+          sanitizeSheetText(merged.lastLoginAt),
+          sanitizeSheetText(merged.createdAt),
+          merged.updatedAt,
+        ],
+      ],
+    },
+  })
+
+  getAllProductManagers.invalidate()
+  return true
+}
+
+export async function upsertProductManager(
+  manager: Omit<ProductManager, "rowIndex">
+): Promise<ProductManager> {
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+
+  await ensureAllSheetsInitialized()
+  const cleanEmail = manager.email.trim().toLowerCase()
+  const existingList = await fetchAllProductManagersRaw()
+  const existing = existingList.find((m) => m.email === cleanEmail)
+
+  if (existing && existing.rowIndex) {
+    await updateProductManager(existing.managerId, {
+      passwordHash: manager.passwordHash,
+      isActive: manager.isActive,
+      tokenVersion: manager.tokenVersion,
+      lastLoginAt: manager.lastLoginAt,
+    })
+    return { ...existing, ...manager, email: cleanEmail }
+  }
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "ProductManagers!A:I",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          sanitizeSheetText(manager.managerId),
+          sanitizeSheetText(cleanEmail),
+          manager.passwordHash.trim(),
+          "product_manager",
+          manager.isActive ? "true" : "false",
+          String(manager.tokenVersion),
+          sanitizeSheetText(manager.lastLoginAt),
+          sanitizeSheetText(manager.createdAt),
+          manager.updatedAt,
+        ],
+      ],
+    },
+  })
+
+  getAllProductManagers.invalidate()
+  return { ...manager, email: cleanEmail }
+}
 
 // ── User Activity Logging ─────────────────────────────────────────────────────
 // Recent activity cache for in-memory deduplication (5-second window)

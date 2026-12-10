@@ -4,6 +4,8 @@ import {
   authenticateProductManager,
   signPMSession,
   setPMSessionCookie,
+  isSameOriginRequest,
+  isSecureRequest,
 } from "@/lib/pm-auth"
 
 const loginSchema = z.object({
@@ -13,6 +15,10 @@ const loginSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    if (!isSameOriginRequest(request)) {
+      return NextResponse.json({ error: "Invalid request origin" }, { status: 403 })
+    }
+
     const contentType = request.headers.get("content-type") || ""
     const isFormSubmit =
       contentType.includes("application/x-www-form-urlencoded") ||
@@ -46,7 +52,10 @@ export async function POST(request: Request) {
     }
 
     const forwarded = request.headers.get("x-forwarded-for")
-    const ip = forwarded ? forwarded.split(",")[0].trim() : "127.0.0.1"
+    const ip =
+      (forwarded ? forwarded.split(",")[0].trim() : null) ||
+      request.headers.get("x-real-ip")?.trim() ||
+      "127.0.0.1"
 
     const { success, error, session } = await authenticateProductManager(
       parsed.data.email,
@@ -69,10 +78,7 @@ export async function POST(request: Request) {
     }
 
     const token = signPMSession(session)
-    const proto = request.headers.get("x-forwarded-proto") || (request.url.startsWith("https:") ? "https" : "http")
-    const host = request.headers.get("host") || ""
-    const isLocal = host.includes("localhost") || host.includes("127.0.0.1") || host.includes("192.168.")
-    const isSecure = proto === "https" && !isLocal
+    const isSecure = isSecureRequest(request)
 
     if (isFormSubmit) {
       const redirectUrl = new URL("/secure-product-manager", request.url)

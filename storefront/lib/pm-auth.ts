@@ -1,13 +1,13 @@
 /**
  * @file lib/pm-auth.ts
  * @description Dedicated private authentication service for CLASPO Product Management Portal.
- * 
+ *
  * Security Architecture:
- * - Single authorized account (info@claspo.store)
- * - Server-side bcrypt password hash validation
- * - Cryptographically signed HTTP-only, SameSite=Lax session cookies
- * - 8-hour session expiration
- * - Built-in rate limiting for failed authentication attempts
+ * - Authorized manager account stored in Google Sheets (ProductManagers tab) with bcrypt hash
+ * - No hardcoded credentials, password hashes, or fallback secrets
+ * - Cryptographically signed HTTP-only, SameSite=Lax, Secure (in prod/HTTPS) session cookies
+ * - 8-hour session expiration + server-side tokenVersion invalidation on logout
+ * - Rate limiting for failed authentication attempts (per IP and per email)
  * - Strict separation from customer NextAuth sessions
  */
 
@@ -15,26 +15,35 @@ import crypto from "crypto"
 import bcrypt from "bcryptjs"
 import { cookies } from "next/headers"
 import { NextResponse } from "next/server"
+import { getProductManagerByEmail, updateProductManager } from "@/lib/sheets"
 
 export const PM_COOKIE_NAME = "claspo_pm_session"
 const SESSION_DURATION_SECONDS = 8 * 60 * 60 // 8 hours
+const RATE_LIMIT_MAX_ATTEMPTS = 5
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000 // 15 minutes
+// Valid bcrypt format dummy hash used for constant-time rejection when account is missing
+const DUMMY_BCRYPT_HASH = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8vfu9vMbMSHkDqTAF47UMebfHaciFI"
 
 export interface PMSession {
+  managerId: string
   email: string
   role: "product_manager"
+  tokenVersion: number
   issuedAt: number
   expiresAt: number
 }
 
-// In-memory rate limiting map for login attempts: ip -> { count, resetAt }
+// In-memory rate limiting map for login attempts: key -> { count, resetAt }
 const loginAttempts = new Map<string, { count: number; resetAt: number }>()
 
 function getSecretKey(): string {
-  return (
-    process.env.PRODUCT_MANAGER_SESSION_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    "claspo_secure_pm_default_token_secret_2026_x!"
-  )
+  const secret = process.env.PRODUCT_MANAGER_SESSION_SECRET || process.env.NEXTAUTH_SECRET
+  if (!secret || secret.trim().length < 16) {
+    throw new Error(
+      "Missing or weak PRODUCT_MANAGER_SESSION_SECRET / NEXTAUTH_SECRET environment variable."
+    )
+  }
+  return secret
 }
 
 /**
@@ -49,19 +58,26 @@ export function signPMSession(session: PMSession): string {
 }
 
 /**
- * Verify and decode session token
+ * Verify and decode session token signature and expiration
  */
 export function verifyPMSessionToken(token: string): PMSession | null {
   if (!token || typeof token !== "string" || !token.includes(".")) {
     return null
   }
 
-  const [payload, signature] = token.split(".")
+  const parts = token.split(".")
+  if (parts.length !== 2) return null
+  const [payload, signature] = parts
   if (!payload || !signature) return null
 
-  const hmac = crypto.createHmac("sha256", getSecretKey())
-  hmac.update(payload)
-  const expectedSig = hmac.digest("base64url")
+  let expectedSig: string
+  try {
+    const hmac = crypto.createHmac("sha256", getSecretKey())
+    hmac.update(payload)
+    expectedSig = hmac.digest("base64url")
+  } catch {
+    return null
+  }
 
   // Constant-time comparison to prevent timing attacks
   const sigBuffer = Buffer.from(signature)
@@ -79,7 +95,7 @@ export function verifyPMSessionToken(token: string): PMSession | null {
     const session: PMSession = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"))
     const now = Math.floor(Date.now() / 1000)
 
-    if (session.expiresAt < now) {
+    if (!session.expiresAt || session.expiresAt < now) {
       return null // Expired
     }
 
@@ -87,8 +103,149 @@ export function verifyPMSessionToken(token: string): PMSession | null {
       return null
     }
 
-    const authorizedEmail = (process.env.PRODUCT_MANAGER_EMAIL || "info@claspo.store").trim().toLowerCase()
-    if (session.email.toLowerCase() !== authorizedEmail) {
+    if (!session.email || typeof session.email !== "string" || !session.managerId) {
+      return null
+    }
+
+    if (typeof session.tokenVersion !== "number" || session.tokenVersion < 1) {
+      return null
+    }
+
+    return session
+  } catch {
+    return null
+  }
+}
+
+function getRateLimitKeys(ip: string, email?: string): string[] {
+  const keys = [`ip:${ip || "unknown"}`]
+  if (email) {
+    keys.push(`email:${email.trim().toLowerCase()}`)
+  }
+  return keys
+}
+
+/**
+ * Check login rate limiting (max 5 failed attempts per 15 minutes per IP or email)
+ */
+export function checkPMLoginRateLimit(
+  ip: string,
+  email?: string
+): { allowed: boolean; remainingSeconds?: number } {
+  const now = Date.now()
+
+  for (const key of getRateLimitKeys(ip, email)) {
+    const entry = loginAttempts.get(key)
+    if (!entry) continue
+
+    if (now > entry.resetAt) {
+      loginAttempts.delete(key)
+      continue
+    }
+
+    if (entry.count >= RATE_LIMIT_MAX_ATTEMPTS) {
+      return {
+        allowed: false,
+        remainingSeconds: Math.ceil((entry.resetAt - now) / 1000),
+      }
+    }
+  }
+
+  return { allowed: true }
+}
+
+export function recordFailedPMLoginAttempt(ip: string, email?: string): void {
+  const now = Date.now()
+  for (const key of getRateLimitKeys(ip, email)) {
+    const entry = loginAttempts.get(key)
+    if (!entry || now > entry.resetAt) {
+      loginAttempts.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS })
+    } else {
+      entry.count += 1
+    }
+  }
+}
+
+export function clearPMLoginAttempts(ip: string, email?: string): void {
+  for (const key of getRateLimitKeys(ip, email)) {
+    loginAttempts.delete(key)
+  }
+}
+
+/**
+ * Validate submitted credentials against the ProductManagers database table
+ */
+export async function authenticateProductManager(
+  email: string,
+  pass: string,
+  ip = "unknown"
+): Promise<{ success: boolean; error?: string; session?: PMSession }> {
+  const cleanEmail = email.trim().toLowerCase()
+  const rateLimit = checkPMLoginRateLimit(ip, cleanEmail)
+  if (!rateLimit.allowed) {
+    return {
+      success: false,
+      error: `Too many failed login attempts. Please try again in ${rateLimit.remainingSeconds} seconds.`,
+    }
+  }
+
+  const envAllowlist = process.env.PRODUCT_MANAGER_EMAIL?.trim().toLowerCase()
+  const manager = await getProductManagerByEmail(cleanEmail).catch(() => null)
+
+  const isAuthorizedAccount =
+    Boolean(manager) &&
+    manager!.isActive &&
+    manager!.role === "product_manager" &&
+    Boolean(manager!.passwordHash) &&
+    (!envAllowlist || manager!.email === envAllowlist)
+
+  // Always run bcrypt.compare to avoid timing side-channels that reveal account existence
+  const hashToCompare = isAuthorizedAccount ? manager!.passwordHash : DUMMY_BCRYPT_HASH
+  const isValidPassword = await bcrypt.compare(pass, hashToCompare).catch(() => false)
+
+  if (!isAuthorizedAccount || !isValidPassword) {
+    recordFailedPMLoginAttempt(ip, cleanEmail)
+    return { success: false, error: "Invalid credentials or unauthorized account." }
+  }
+
+  clearPMLoginAttempts(ip, cleanEmail)
+
+  const nowIso = new Date().toISOString()
+  updateProductManager(manager!.managerId, { lastLoginAt: nowIso }).catch(() => {})
+
+  const now = Math.floor(Date.now() / 1000)
+  const session: PMSession = {
+    managerId: manager!.managerId,
+    email: manager!.email,
+    role: "product_manager",
+    tokenVersion: manager!.tokenVersion,
+    issuedAt: now,
+    expiresAt: now + SESSION_DURATION_SECONDS,
+  }
+
+  return { success: true, session }
+}
+
+/**
+ * Helper to get current manager session in server components or route handlers.
+ * Verifies both HMAC signature/expiration and active DB record + tokenVersion.
+ */
+export async function getProductManagerSession(): Promise<PMSession | null> {
+  try {
+    const cookieStore = await cookies()
+    const token = cookieStore.get(PM_COOKIE_NAME)?.value
+    if (!token) return null
+
+    const session = verifyPMSessionToken(token)
+    if (!session) return null
+
+    const manager = await getProductManagerByEmail(session.email).catch(() => null)
+    if (
+      !manager ||
+      !manager.isActive ||
+      manager.role !== "product_manager" ||
+      manager.tokenVersion !== session.tokenVersion
+    ) {
       return null
     }
 
@@ -99,131 +256,84 @@ export function verifyPMSessionToken(token: string): PMSession | null {
 }
 
 /**
- * Check and record login rate limiting (max 5 failed attempts per 15 minutes per IP)
+ * Invalidate all active sessions for the current manager by bumping tokenVersion in DB.
  */
-export function checkPMLoginRateLimit(ip: string): { allowed: boolean; remainingSeconds?: number } {
-  // In development (localhost), do not block local administrator logins with rate limits
-  if (ip === "127.0.0.1" || ip === "::1" || ip === "localhost" || process.env.NODE_ENV !== "production") {
-    return { allowed: true }
-  }
-
-  const now = Date.now()
-  const entry = loginAttempts.get(ip)
-
-  if (!entry) {
-    return { allowed: true }
-  }
-
-  if (now > entry.resetAt) {
-    loginAttempts.delete(ip)
-    return { allowed: true }
-  }
-
-  if (entry.count >= 5) {
-    return {
-      allowed: false,
-      remainingSeconds: Math.ceil((entry.resetAt - now) / 1000),
-    }
-  }
-
-  return { allowed: true }
-}
-
-export function recordFailedPMLoginAttempt(ip: string): void {
-  const now = Date.now()
-  const entry = loginAttempts.get(ip)
-  if (!entry || now > entry.resetAt) {
-    loginAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 })
-  } else {
-    entry.count += 1
-  }
-}
-
-export function clearPMLoginAttempts(ip: string): void {
-  loginAttempts.delete(ip)
-}
-
-/**
- * Validate submitted credentials against server environment configuration
- */
-export async function authenticateProductManager(
-  email: string,
-  pass: string,
-  ip = "unknown"
-): Promise<{ success: boolean; error?: string; session?: PMSession }> {
-  const rateLimit = checkPMLoginRateLimit(ip)
-  if (!rateLimit.allowed) {
-    return {
-      success: false,
-      error: `Too many failed login attempts. Please try again in ${rateLimit.remainingSeconds} seconds.`,
-    }
-  }
-
-  const authorizedEmail = (process.env.PRODUCT_MANAGER_EMAIL || "info@claspo.store").trim().toLowerCase()
-  const cleanEmail = email.trim().toLowerCase()
-
-  if (cleanEmail !== authorizedEmail) {
-    recordFailedPMLoginAttempt(ip)
-    return { success: false, error: "Invalid credentials or unauthorized account." }
-  }
-
-  let passwordHash = (process.env.PRODUCT_MANAGER_PASSWORD_HASH || "").replace(/^"|"$/g, "").trim()
-  if (passwordHash.includes("\\$")) {
-    passwordHash = passwordHash.replace(/\\(\$)/g, "$1")
-  }
-  // Fallback to initial manager hash if env variable was corrupted or truncated by dotenv variable expansion
-  if (!passwordHash.startsWith("$2") && !passwordHash.startsWith("$argon2")) {
-    passwordHash = "$2b$10$8vfu9vMbMSHkDqTAF47UMebfHaciFIU5/rypjid0Y8Fuh.XA35mk6"
-  }
-
-  const isValidPassword = await bcrypt.compare(pass, passwordHash).catch(() => false)
-  if (!isValidPassword) {
-    recordFailedPMLoginAttempt(ip)
-    return { success: false, error: "Invalid credentials or unauthorized account." }
-  }
-
-  // Clear failed attempt tracking on successful login
-  clearPMLoginAttempts(ip)
-
-  const now = Math.floor(Date.now() / 1000)
-  const session: PMSession = {
-    email: authorizedEmail,
-    role: "product_manager",
-    issuedAt: now,
-    expiresAt: now + SESSION_DURATION_SECONDS,
-  }
-
-  return { success: true, session }
-}
-
-/**
- * Helper to get current manager session in server components or route handlers
- */
-export async function getProductManagerSession(): Promise<PMSession | null> {
+export async function invalidateProductManagerSession(session: PMSession): Promise<void> {
   try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get(PM_COOKIE_NAME)?.value
-    if (!token) return null
-    return verifyPMSessionToken(token)
-  } catch {
-    return null
+    const manager = await getProductManagerByEmail(session.email)
+    if (manager) {
+      await updateProductManager(manager.managerId, {
+        tokenVersion: (manager.tokenVersion || 1) + 1,
+      })
+    }
+  } catch (err) {
+    console.error("Failed to invalidate PM session in database:", err)
   }
+}
+
+/**
+ * Determine whether the request uses HTTPS (or production non-local deployment)
+ */
+export function isSecureRequest(request?: Request): boolean {
+  if (request) {
+    const proto =
+      request.headers.get("x-forwarded-proto") ||
+      (request.url.startsWith("https:") ? "https" : "http")
+    const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || ""
+    const isLocal =
+      host.includes("localhost") || host.includes("127.0.0.1") || host.includes("192.168.")
+    if (proto === "https" && !isLocal) return true
+    if (isLocal && proto !== "https") return false
+  }
+
+  return Boolean(
+    process.env.NEXTAUTH_URL?.startsWith("https://") ||
+      (process.env.NODE_ENV === "production" && process.env.VERCEL === "1")
+  )
+}
+
+/**
+ * Basic CSRF protection: verify Origin/Referer matches Host when present on state-changing requests.
+ */
+export function isSameOriginRequest(request: Request): boolean {
+  const host = (request.headers.get("x-forwarded-host") || request.headers.get("host") || "").trim()
+  if (!host) return true
+
+  const origin = request.headers.get("origin")
+  if (origin) {
+    try {
+      return new URL(origin).host === host
+    } catch {
+      return false
+    }
+  }
+
+  const referer = request.headers.get("referer")
+  if (referer) {
+    try {
+      return new URL(referer).host === host
+    } catch {
+      return false
+    }
+  }
+
+  return true
 }
 
 /**
  * Set HTTP-only secure session cookie on a NextResponse
  */
-export function setPMSessionCookie(response: NextResponse, token: string, forceSecure?: boolean): void {
-  const isHttps =
-    typeof forceSecure === "boolean"
-      ? forceSecure
-      : (process.env.NEXTAUTH_URL?.startsWith("https://") ||
-         (process.env.NODE_ENV === "production" && process.env.VERCEL === "1"))
+export function setPMSessionCookie(
+  response: NextResponse,
+  token: string,
+  forceSecure?: boolean
+): void {
+  const isHttps = typeof forceSecure === "boolean" ? forceSecure : isSecureRequest()
   response.cookies.set({
     name: PM_COOKIE_NAME,
     value: token,
     httpOnly: true,
-    secure: isHttps || false,
+    secure: isHttps,
     sameSite: "lax",
     path: "/",
     maxAge: SESSION_DURATION_SECONDS,
@@ -234,16 +344,12 @@ export function setPMSessionCookie(response: NextResponse, token: string, forceS
  * Clear the session cookie on logout
  */
 export function clearPMSessionCookie(response: NextResponse, forceSecure?: boolean): void {
-  const isHttps =
-    typeof forceSecure === "boolean"
-      ? forceSecure
-      : (process.env.NEXTAUTH_URL?.startsWith("https://") ||
-         (process.env.NODE_ENV === "production" && process.env.VERCEL === "1"))
+  const isHttps = typeof forceSecure === "boolean" ? forceSecure : isSecureRequest()
   response.cookies.set({
     name: PM_COOKIE_NAME,
     value: "",
     httpOnly: true,
-    secure: isHttps || false,
+    secure: isHttps,
     sameSite: "lax",
     path: "/",
     maxAge: 0,

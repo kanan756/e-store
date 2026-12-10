@@ -109,6 +109,17 @@ const REQUIRED_SHEETS = {
     'used',
     'createdAt',
   ],
+  ProductManagers: [
+    'managerId',
+    'email',
+    'passwordHash',
+    'role',
+    'isActive',
+    'tokenVersion',
+    'lastLoginAt',
+    'createdAt',
+    'updatedAt',
+  ],
   Categories: [
     'categoryId',
     'categoryName',

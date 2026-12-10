@@ -50,19 +50,21 @@ async function runTests() {
     }
   }
 
-  // 1. Verify environment configuration
-  const pmEmail = (process.env.PRODUCT_MANAGER_EMAIL || '').trim().toLowerCase();
-  let pmHash = (process.env.PRODUCT_MANAGER_PASSWORD_HASH || '').replace(/^"|"$/g, '').trim();
-  if (pmHash.includes('\\$')) pmHash = pmHash.replace(/\\(\$)/g, '$1');
-  assert(pmEmail === 'info@claspo.store', '1. PRODUCT_MANAGER_EMAIL is set to info@claspo.store');
-  assert(pmHash.startsWith('$2b$') || pmHash.startsWith('$2a$'), '2. PRODUCT_MANAGER_PASSWORD_HASH is a valid bcrypt hash');
+  // 1. Verify ProductManagers worksheet in Google Sheets
+  const pmRes = await sheets.spreadsheets.values.get({
+    spreadsheetId: sheetId,
+    range: 'ProductManagers!A2:I',
+  });
+  const pmRows = pmRes.data.values || [];
+  const activeManagers = pmRows.filter(r => String(r[4] || '').toLowerCase() === 'true');
+  assert(activeManagers.length >= 1, '1. ProductManagers worksheet has an active manager account');
+  const firstHash = String(activeManagers[0]?.[2] || '');
+  assert(firstHash.startsWith('$2b$') || firstHash.startsWith('$2a$'), '2. Stored manager password is a valid bcrypt hash');
 
-  // 2. Test manager authentication logic
-  const isCorrect = await bcrypt.compare('Claspo@Manager2026!', pmHash);
-  assert(isCorrect === true, '3. Manager password verification succeeds for authorized account');
-
-  const isWrong = await bcrypt.compare('WrongPassword123!', pmHash);
-  assert(isWrong === false, '4. Manager password verification correctly rejects incorrect passwords');
+  // 2. Test manager authentication logic against stored hash
+  const testWrong = await bcrypt.compare('WrongPassword123!', firstHash);
+  assert(testWrong === false, '3. Manager password verification correctly rejects incorrect passwords');
+  assert(Boolean(process.env.PRODUCT_MANAGER_SESSION_SECRET || process.env.NEXTAUTH_SECRET), '4. Session secret is configured in environment');
 
   // 3. Test Products worksheet columns in Google Sheets
   const meta = await sheets.spreadsheets.values.get({
