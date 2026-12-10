@@ -85,7 +85,7 @@ export async function POST(request: Request) {
       )
     }
 
-    const { activityType, description, productId, productName, orderId } = parsed.data
+    const { activityType, description, productId, productName, orderId, idempotencyKey } = parsed.data
 
     // 2. Resolve verified customer ID strictly from authenticated session
     const user = await getUserByEmail(session.user.email.toLowerCase())
@@ -107,7 +107,7 @@ export async function POST(request: Request) {
     }
 
     // 4. Log to Google Sheets (and in-memory buffer) with duplicate suppression
-    const record = await logUserActivity(verifiedUserId, activityType, finalDescription)
+    const record = await logUserActivity(verifiedUserId, activityType, finalDescription, idempotencyKey)
 
     return NextResponse.json({
       success: true,

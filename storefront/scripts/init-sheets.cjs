@@ -109,6 +109,17 @@ const REQUIRED_SHEETS = {
     'used',
     'createdAt',
   ],
+  ProductManagers: [
+    'managerId',
+    'email',
+    'passwordHash',
+    'role',
+    'isActive',
+    'tokenVersion',
+    'lastLoginAt',
+    'createdAt',
+    'updatedAt',
+  ],
   Categories: [
     'categoryId',
     'categoryName',
@@ -175,6 +186,13 @@ const REQUIRED_SHEETS = {
     'utmMedium',
     'utmCampaign',
     'timestamp',
+  ],
+  DailyAnalytics: [
+    'dateIST',
+    'totalVisits',
+    'uniqueVisitors',
+    'hourlyVisitsJson',
+    'updatedAt',
   ],
 };
 

@@ -89,6 +89,19 @@ export default function StoreNavigationTracker() {
         ...(queryString ? { query: queryString } : {}),
       }
       void recordDeviceActivity(type, pathname, meta, userId)
+
+      // 3. Server-side anonymous visit tracking (excludes PM routes)
+      if (
+        !pathname.startsWith("/secure-product-manager") &&
+        !pathname.startsWith("/secure-product-login")
+      ) {
+        void fetch("/api/analytics/visit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ page: pathname }),
+          keepalive: true,
+        }).catch(() => {})
+      }
     }
   }, [pathname, searchParams, session])
 

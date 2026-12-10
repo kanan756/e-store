@@ -1,6 +1,6 @@
 "use client"
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react"
+import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react"
 import { useSession } from "next-auth/react"
 
 interface WishlistContextType {
@@ -69,6 +69,9 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     }
   }, [storageKey, userKey, status])
 
+  const wishlistRef = useRef<string[]>([])
+  wishlistRef.current = wishlist
+
   const persist = useCallback(
     (next: string[]) => {
       try {
@@ -82,24 +85,26 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
 
   const toggleWishlist = useCallback(
     (id: string) => {
-      let isAdding = false
+      const exists = wishlistRef.current.includes(id)
+      const isAdding = !exists
       setWishlist((prev) => {
-        const exists = prev.includes(id)
-        isAdding = !exists
-        const next = exists ? prev.filter((item) => item !== id) : [...prev, id]
+        const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+        wishlistRef.current = next
         persist(next)
         return next
       })
 
       // Log important business activity to server / Google Sheets when authenticated
       if (status === "authenticated") {
+        const activityType = isAdding ? "WISHLIST_ADD" : "WISHLIST_REMOVE"
         fetch("/api/activity", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            activityType: isAdding ? "WISHLIST_ADD" : "WISHLIST_REMOVE",
+            activityType,
             description: `${isAdding ? "Added" : "Removed"} item (${id}) ${isAdding ? "to" : "from"} wishlist`,
             productId: id,
+            idempotencyKey: `${activityType}:${id}:${Date.now()}`,
           }),
         }).catch(() => {})
       }
@@ -109,8 +114,10 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
 
   const removeFromWishlist = useCallback(
     (id: string) => {
+      if (!wishlistRef.current.includes(id)) return
       setWishlist((prev) => {
         const next = prev.filter((item) => item !== id)
+        wishlistRef.current = next
         persist(next)
         return next
       })
@@ -124,6 +131,7 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
             activityType: "WISHLIST_REMOVE",
             description: `Removed item (${id}) from wishlist`,
             productId: id,
+            idempotencyKey: `WISHLIST_REMOVE:${id}:${Date.now()}`,
           }),
         }).catch(() => {})
       }

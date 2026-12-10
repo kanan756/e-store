@@ -21,6 +21,13 @@ import { google } from "googleapis"
 import { cache } from "react"
 import { Category, DEFAULT_CLASPO_CATEGORIES, DEFAULT_CATEGORY_NAMES } from "./categories"
 import { buildPaginationMeta, DEFAULT_PAGE_SIZE, type PaginationMeta } from "./pagination"
+import {
+  formatISTDisplayDate,
+  formatISTTime,
+  getISTDateKey,
+  isTimestampInISTDate,
+  parseFlexibleTimestamp,
+} from "./ist"
 
 // ── Rate Limiting / Caching ───────────────────────────────────────────────────
 // Google Sheets has a 60 requests per minute quota. This wrapper caches results
@@ -277,6 +284,17 @@ export const REQUIRED_SHEETS = {
     "status",
     "createdAt",
   ],
+  ProductManagers: [
+    "managerId",
+    "email",
+    "passwordHash",
+    "role",
+    "isActive",
+    "tokenVersion",
+    "lastLoginAt",
+    "createdAt",
+    "updatedAt",
+  ],
 } as const
 
 export const STORE_SHEETS = {
@@ -377,6 +395,13 @@ export const STORE_SHEETS = {
     "utmMedium",
     "utmCampaign",
     "timestamp",
+  ],
+  DailyAnalytics: [
+    "dateIST",
+    "totalVisits",
+    "uniqueVisitors",
+    "hourlyVisitsJson",
+    "updatedAt",
   ],
   ReturnRequests: [
     "ReturnID",
@@ -485,6 +510,19 @@ export interface User {
 
 // Backward compatibility alias for customer references
 export type Customer = User
+
+export interface ProductManager {
+  rowIndex?: number
+  managerId: string
+  email: string
+  passwordHash: string
+  role: "product_manager"
+  isActive: boolean
+  tokenVersion: number
+  lastLoginAt: string
+  createdAt: string
+  updatedAt: string
+}
 
 export interface Order {
   rowIndex?: number
@@ -1128,6 +1166,150 @@ export const getCustomerById = getUserById
 export const appendCustomer = appendUser
 export const updateCustomer = updateUser
 
+// ── Product Managers (Google Sheets) ──────────────────────────────────────────
+function sanitizeSheetText(value: string): string {
+  const cleaned = String(value ?? "").replace(/[\u0000-\u001F\u007F]/g, "").trim()
+  return /^[=+\-@]/.test(cleaned) ? `'${cleaned}` : cleaned
+}
+
+async function fetchAllProductManagersRaw(): Promise<ProductManager[]> {
+  if (!isSheetsConfigured()) {
+    return []
+  }
+
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "ProductManagers!A2:I",
+  })
+
+  const rows = res.data.values ?? []
+  return rows
+    .map((r, i) => ({
+      rowIndex: i + 2,
+      managerId: String(r[0] ?? "").trim(),
+      email: String(r[1] ?? "").trim().toLowerCase(),
+      passwordHash: String(r[2] ?? "").trim(),
+      role: (String(r[3] ?? "product_manager").trim() || "product_manager") as "product_manager",
+      isActive: String(r[4] ?? "true").trim().toLowerCase() === "true",
+      tokenVersion: Math.max(1, parseInt(String(r[5] ?? "1"), 10) || 1),
+      lastLoginAt: String(r[6] ?? "").trim(),
+      createdAt: String(r[7] ?? "").trim(),
+      updatedAt: String(r[8] ?? "").trim(),
+    }))
+    .filter((m) => m.managerId !== "" && m.email !== "")
+}
+
+export const getAllProductManagers = withTTL(fetchAllProductManagersRaw, 60_000)
+
+export async function getProductManagerByEmail(email: string): Promise<ProductManager | null> {
+  const cleanEmail = email.trim().toLowerCase()
+  if (!cleanEmail) return null
+  const managers = await getAllProductManagers()
+  return managers.find((m) => m.email === cleanEmail) || null
+}
+
+export async function updateProductManager(
+  managerId: string,
+  updates: Partial<Pick<ProductManager, "passwordHash" | "isActive" | "tokenVersion" | "lastLoginAt">>
+): Promise<boolean> {
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+
+  const now = new Date().toISOString()
+  await ensureAllSheetsInitialized()
+  const managers = await fetchAllProductManagersRaw()
+  const target = managers.find((m) => m.managerId === managerId)
+  if (!target || !target.rowIndex) {
+    return false
+  }
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+  const merged: ProductManager = { ...target, ...updates, updatedAt: now }
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `ProductManagers!A${target.rowIndex}:I${target.rowIndex}`,
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          sanitizeSheetText(merged.managerId),
+          sanitizeSheetText(merged.email.toLowerCase()),
+          merged.passwordHash.trim(),
+          "product_manager",
+          merged.isActive ? "true" : "false",
+          String(merged.tokenVersion),
+          sanitizeSheetText(merged.lastLoginAt),
+          sanitizeSheetText(merged.createdAt),
+          merged.updatedAt,
+        ],
+      ],
+    },
+  })
+
+  getAllProductManagers.invalidate()
+  return true
+}
+
+export async function upsertProductManager(
+  manager: Omit<ProductManager, "rowIndex">
+): Promise<ProductManager> {
+  if (!isSheetsConfigured()) {
+    throw new Error("Google Sheets database is not configured.")
+  }
+
+  await ensureAllSheetsInitialized()
+  const cleanEmail = manager.email.trim().toLowerCase()
+  const existingList = await fetchAllProductManagersRaw()
+  const existing = existingList.find((m) => m.email === cleanEmail)
+
+  if (existing && existing.rowIndex) {
+    await updateProductManager(existing.managerId, {
+      passwordHash: manager.passwordHash,
+      isActive: manager.isActive,
+      tokenVersion: manager.tokenVersion,
+      lastLoginAt: manager.lastLoginAt,
+    })
+    return { ...existing, ...manager, email: cleanEmail }
+  }
+
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: "ProductManagers!A:I",
+    valueInputOption: "RAW",
+    requestBody: {
+      values: [
+        [
+          sanitizeSheetText(manager.managerId),
+          sanitizeSheetText(cleanEmail),
+          manager.passwordHash.trim(),
+          "product_manager",
+          manager.isActive ? "true" : "false",
+          String(manager.tokenVersion),
+          sanitizeSheetText(manager.lastLoginAt),
+          sanitizeSheetText(manager.createdAt),
+          manager.updatedAt,
+        ],
+      ],
+    },
+  })
+
+  getAllProductManagers.invalidate()
+  return { ...manager, email: cleanEmail }
+}
+
 // ── User Activity Logging ─────────────────────────────────────────────────────
 // Recent activity cache for in-memory deduplication (5-second window)
 const recentActivityHashes = new Map<string, number>()
@@ -1135,14 +1317,18 @@ const recentActivityHashes = new Map<string, number>()
 export async function logUserActivity(
   userId: string,
   activityType: string,
-  description: string
+  description: string,
+  idempotencyKey?: string
 ): Promise<UserActivityRecord> {
   // Idempotency / deduplication check
   const nowMs = Date.now()
-  const dedupKey = `${userId}:${activityType}:${description}`
+  const dedupKey = idempotencyKey
+    ? `idem:${userId}:${idempotencyKey}`
+    : `${userId}:${activityType}:${description}`
+  const dedupWindowMs = idempotencyKey ? 60_000 : 2000
   const lastLogged = recentActivityHashes.get(dedupKey)
-  if (lastLogged && nowMs - lastLogged < 2000) {
-    // Return early if identical event logged within 2 seconds
+  if (lastLogged && nowMs - lastLogged < dedupWindowMs) {
+    // Return early if identical event logged within dedup window
     return {
       activityId: `act_dedup_${nowMs}`,
       userId,
@@ -1186,6 +1372,14 @@ export async function logUserActivity(
           values: [[activityId, userId, activityType, description, createdAt]],
         },
       })
+      if (
+        activityType === "CART_ADD" ||
+        activityType === "CART_REMOVE" ||
+        activityType === "WISHLIST_ADD" ||
+        activityType === "WISHLIST_REMOVE"
+      ) {
+        getTodayUserActivityEvents.invalidate()
+      }
     } catch (err) {
       console.error("Error logging user activity to sheet:", err)
     }
@@ -3668,6 +3862,426 @@ export async function appendVisitorEvent(event: VisitorEvent): Promise<void> {
     })
   } catch (err) {
     console.warn("[visitor-event] Failed to record visitor event:", err instanceof Error ? err.message : err)
+  }
+}
+
+// ── Daily Business Analytics (IST) ────────────────────────────────────────────
+
+export type AnalyticsMetricKey =
+  | "totalOrders"
+  | "successfulPayments"
+  | "pendingOrders"
+  | "cancelledOrders"
+  | "revenue"
+  | "wishlistActivity"
+  | "cartActivity"
+
+export interface TodayBusinessAnalytics {
+  dateIST: string
+  displayDate: string
+  lastUpdatedAt: string
+  lastUpdatedIST: string
+  cards: {
+    totalOrders: number
+    successfulPayments: number
+    pendingOrders: number
+    cancelledOrders: number
+    revenue: number
+    cartActivity: number
+    cartAdditions: number
+    cartRemovals: number
+    wishlistActivity: number
+    wishlistAdditions: number
+    wishlistRemovals: number
+  }
+}
+
+export interface AnalyticsDetailPagination {
+  page: number
+  limit: number
+  total: number
+  totalPages: number
+}
+
+export interface TodayAnalyticsDetailsResponse {
+  metric: AnalyticsMetricKey
+  dateIST: string
+  displayDate: string
+  lastUpdatedIST: string
+  rows: Record<string, string | number>[]
+  pagination: AnalyticsDetailPagination
+}
+
+function parseQuantityFromDescription(description: string): number {
+  const match = description.match(/\(Qty:\s*(\d+)\)/i)
+  if (match) {
+    const qty = parseInt(match[1], 10)
+    if (Number.isFinite(qty) && qty > 0) return qty
+  }
+  return 1
+}
+
+function parseProductNameFromDescription(description: string, activityType: string): string {
+  const raw = String(description || "").trim()
+  if (!raw) return "—"
+
+  if (activityType === "CART_ADD" || activityType === "CART_REMOVE") {
+    const cleaned = raw
+      .replace(/^(Added|Removed)\s+/i, "")
+      .replace(/\s*\(Qty:\s*\d+\)/gi, "")
+      .replace(/\s+(to|from)\s+cart$/i, "")
+      .trim()
+    return cleaned || raw
+  }
+
+  // WISHLIST_ADD / WISHLIST_REMOVE: "Added item (<id>) to wishlist" or with product name
+  const cleaned = raw
+    .replace(/^(Added|Removed)\s+item\s*\(/i, "")
+    .replace(/\)\s+(to|from)\s+wishlist$/i, "")
+    .replace(/^(Added|Removed)\s+/i, "")
+    .replace(/\s+(to|from)\s+wishlist$/i, "")
+    .trim()
+  return cleaned || raw
+}
+
+function formatISTDateTimeCell(timestamp: string | undefined): string {
+  const parsed = parseFlexibleTimestamp(timestamp)
+  if (!parsed) return timestamp || "—"
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(parsed)
+}
+
+function classifyOrderForToday(order: Order): "cancelled" | "paid" | "pending" {
+  const orderStatus = (order.orderStatus || "").trim().toLowerCase()
+  const paymentStatus = (order.paymentStatus || "").trim().toLowerCase()
+  const cancellationStatus = (order.cancellationStatus || "").trim().toLowerCase()
+
+  const isCancelled =
+    orderStatus === "cancelled" ||
+    orderStatus === "rejected" ||
+    cancellationStatus === "cancelled" ||
+    cancellationStatus === "approved"
+
+  if (isCancelled) return "cancelled"
+
+  const isPaid =
+    paymentStatus === "paid" || paymentStatus === "captured" || paymentStatus === "success"
+
+  return isPaid ? "paid" : "pending"
+}
+
+const getTodayUserActivityEvents = withTTL(async (dateIST: string): Promise<UserActivityRecord[]> => {
+  if (!isSheetsConfigured()) return []
+
+  await ensureAllSheetsInitialized()
+  const auth = getAuth()
+  const sheets = google.sheets({ version: "v4", auth })
+  const spreadsheetId = getSheetId()
+
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId,
+    range: "User Activity!A2:E",
+  })
+  const rows = res.data.values ?? []
+  const seenIds = new Set<string>()
+  const result: UserActivityRecord[] = []
+
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]
+    const activityId = String(r[0] ?? "").trim()
+    const userId = String(r[1] ?? "").trim()
+    const activityType = String(r[2] ?? "").trim()
+    const description = String(r[3] ?? "").trim()
+    const createdAt = String(r[4] ?? "").trim()
+
+    if (!activityId || seenIds.has(activityId)) continue
+    if (
+      activityType !== "CART_ADD" &&
+      activityType !== "CART_REMOVE" &&
+      activityType !== "WISHLIST_ADD" &&
+      activityType !== "WISHLIST_REMOVE"
+    ) {
+      continue
+    }
+    if (!isTimestampInISTDate(createdAt, dateIST)) continue
+
+    seenIds.add(activityId)
+    result.push({
+      rowIndex: i + 2,
+      activityId,
+      userId,
+      activityType,
+      description,
+      createdAt,
+    })
+  }
+
+  return result
+}, 20_000)
+
+export async function recordDailyVisit(_options: { isUniqueVisitor: boolean }): Promise<void> {
+  // Retained as no-op for backward compatibility if called externally
+  return Promise.resolve()
+}
+
+/**
+ * Aggregates Today's Business Analytics in IST (00:00:00 – 23:59:59 IST).
+ * Server-side only; never exposes raw customer PII.
+ */
+export async function getTodayBusinessAnalytics(forceRefresh = false): Promise<TodayBusinessAnalytics> {
+  if (forceRefresh) {
+    getTodayUserActivityEvents.invalidate()
+    getAllOrders.invalidate()
+  }
+
+  const now = new Date()
+  const dateIST = getISTDateKey(now)
+
+  const [activityEvents, allOrders] = await Promise.all([
+    getTodayUserActivityEvents(dateIST).catch(() => []),
+    getAllOrders().catch(() => []),
+  ])
+
+  let cartAdditions = 0
+  let cartRemovals = 0
+  let wishlistAdditions = 0
+  let wishlistRemovals = 0
+
+  for (const evt of activityEvents) {
+    if (evt.activityType === "CART_ADD") {
+      cartAdditions += parseQuantityFromDescription(evt.description)
+    } else if (evt.activityType === "CART_REMOVE") {
+      cartRemovals += parseQuantityFromDescription(evt.description)
+    } else if (evt.activityType === "WISHLIST_ADD") {
+      wishlistAdditions += 1
+    } else if (evt.activityType === "WISHLIST_REMOVE") {
+      wishlistRemovals += 1
+    }
+  }
+
+  const seenOrderIds = new Set<string>()
+  let totalOrders = 0
+  let successfulPayments = 0
+  let pendingOrders = 0
+  let cancelledOrders = 0
+  let revenue = 0
+
+  for (const order of allOrders) {
+    const oid = (order.orderId || "").trim()
+    if (!oid || seenOrderIds.has(oid)) continue
+    seenOrderIds.add(oid)
+
+    if (!isTimestampInISTDate(order.createdAt, dateIST)) continue
+
+    totalOrders++
+    const bucket = classifyOrderForToday(order)
+    if (bucket === "cancelled") {
+      cancelledOrders++
+    } else if (bucket === "paid") {
+      successfulPayments++
+      const amt = Number(order.totalAmount) || 0
+      if (amt > 0) revenue += amt
+    } else {
+      pendingOrders++
+    }
+  }
+
+  return {
+    dateIST,
+    displayDate: formatISTDisplayDate(now),
+    lastUpdatedAt: now.toISOString(),
+    lastUpdatedIST: formatISTTime(now),
+    cards: {
+      totalOrders,
+      successfulPayments,
+      pendingOrders,
+      cancelledOrders,
+      revenue: Math.round(revenue * 100) / 100,
+      cartActivity: cartAdditions - cartRemovals,
+      cartAdditions,
+      cartRemovals,
+      wishlistActivity: wishlistAdditions - wishlistRemovals,
+      wishlistAdditions,
+      wishlistRemovals,
+    },
+  }
+}
+
+/**
+ * Fetches paginated (10/page, newest first) detail records for a clicked dashboard widget
+ * for today's IST date directly from Google Sheets.
+ */
+export async function getTodayAnalyticsDetails(
+  metric: AnalyticsMetricKey,
+  page = 1,
+  limit = 10,
+  forceRefresh = false
+): Promise<TodayAnalyticsDetailsResponse> {
+  if (forceRefresh) {
+    getTodayUserActivityEvents.invalidate()
+    getAllOrders.invalidate()
+  }
+
+  const now = new Date()
+  const dateIST = getISTDateKey(now)
+  const safeLimit = Math.min(50, Math.max(1, Math.floor(limit) || 10))
+  const safePage = Math.max(1, Math.floor(page) || 1)
+
+  if (metric === "wishlistActivity" || metric === "cartActivity") {
+    const events = await getTodayUserActivityEvents(dateIST)
+    const allowedTypes =
+      metric === "wishlistActivity"
+        ? new Set(["WISHLIST_ADD", "WISHLIST_REMOVE"])
+        : new Set(["CART_ADD", "CART_REMOVE"])
+
+    const filtered = events
+      .filter((e) => allowedTypes.has(e.activityType))
+      .sort((a, b) => {
+        const ta = parseFlexibleTimestamp(a.createdAt)?.getTime() || 0
+        const tb = parseFlexibleTimestamp(b.createdAt)?.getTime() || 0
+        return tb - ta
+      })
+
+    const total = filtered.length
+    const totalPages = Math.max(1, Math.ceil(total / safeLimit))
+    const clampedPage = Math.min(safePage, totalPages)
+    const start = (clampedPage - 1) * safeLimit
+    const slice = filtered.slice(start, start + safeLimit)
+
+    // Resolve customer name/email only for the paginated slice
+    const users = slice.length > 0 ? await getAllUsers().catch(() => []) : []
+    const userMap = new Map(users.map((u) => [u.userId, u]))
+
+    const rows = slice.map((e) => {
+      const user = userMap.get(e.userId)
+      const customerLabel = user
+        ? user.fullName && user.email
+          ? `${user.fullName} (${user.email})`
+          : user.fullName || user.email
+        : e.userId || "Customer"
+
+      const isAdded = e.activityType === "CART_ADD" || e.activityType === "WISHLIST_ADD"
+      const base: Record<string, string | number> = {
+        activityId: e.activityId,
+        customer: customerLabel,
+        productName: parseProductNameFromDescription(e.description, e.activityType),
+        activityType: isAdded ? "Added" : "Removed",
+        activityDate: formatISTDateTimeCell(e.createdAt),
+      }
+      if (metric === "cartActivity") {
+        base.quantity = parseQuantityFromDescription(e.description)
+      }
+      return base
+    })
+
+    return {
+      metric,
+      dateIST,
+      displayDate: formatISTDisplayDate(now),
+      lastUpdatedIST: formatISTTime(now),
+      rows,
+      pagination: { page: clampedPage, limit: safeLimit, total, totalPages },
+    }
+  }
+
+  // Order-based metrics
+  const allOrders = await getAllOrders()
+  const seenOrderIds = new Set<string>()
+  const todayOrders: Order[] = []
+
+  for (const order of allOrders) {
+    const oid = (order.orderId || "").trim()
+    if (!oid || seenOrderIds.has(oid)) continue
+    seenOrderIds.add(oid)
+    if (!isTimestampInISTDate(order.createdAt, dateIST)) continue
+
+    const bucket = classifyOrderForToday(order)
+    if (metric === "totalOrders") {
+      todayOrders.push(order)
+    } else if ((metric === "successfulPayments" || metric === "revenue") && bucket === "paid") {
+      todayOrders.push(order)
+    } else if (metric === "pendingOrders" && bucket === "pending") {
+      todayOrders.push(order)
+    } else if (metric === "cancelledOrders" && bucket === "cancelled") {
+      todayOrders.push(order)
+    }
+  }
+
+  todayOrders.sort((a, b) => {
+    const ta = parseFlexibleTimestamp(a.createdAt)?.getTime() || 0
+    const tb = parseFlexibleTimestamp(b.createdAt)?.getTime() || 0
+    return tb - ta
+  })
+
+  const total = todayOrders.length
+  const totalPages = Math.max(1, Math.ceil(total / safeLimit))
+  const clampedPage = Math.min(safePage, totalPages)
+  const start = (clampedPage - 1) * safeLimit
+  const slice = todayOrders.slice(start, start + safeLimit)
+
+  const rows: Record<string, string | number>[] = slice.map((o): Record<string, string | number> => {
+    if (metric === "successfulPayments") {
+      return {
+        paymentId: o.transactionId || "—",
+        orderId: o.orderId,
+        customerName: o.customerName || o.email || "Customer",
+        paymentAmount: Number(o.totalAmount) || 0,
+        paymentStatus: o.paymentStatus || "Paid",
+        paymentDate: formatISTDateTimeCell(o.createdAt),
+      }
+    }
+    if (metric === "revenue") {
+      return {
+        orderId: o.orderId,
+        customerName: o.customerName || o.email || "Customer",
+        paymentDate: formatISTDateTimeCell(o.createdAt),
+        confirmedAmount: Number(o.totalAmount) || 0,
+        paymentStatus: o.paymentStatus || "Paid",
+      }
+    }
+    if (metric === "cancelledOrders") {
+      return {
+        orderId: o.orderId,
+        customerName: o.customerName || o.email || "Customer",
+        cancellationDate: formatISTDateTimeCell(o.cancellationDate || o.rejectedAt || o.updatedAt || o.createdAt),
+        cancellationReason: o.cancellationReason || o.rejectionReason || "—",
+        orderAmount: Number(o.totalAmount) || 0,
+        cancellationStatus: o.cancellationStatus || o.orderStatus || "Cancelled",
+      }
+    }
+    if (metric === "pendingOrders") {
+      return {
+        orderId: o.orderId,
+        customerName: o.customerName || o.email || "Customer",
+        orderDate: formatISTDateTimeCell(o.createdAt),
+        orderAmount: Number(o.totalAmount) || 0,
+        currentStatus: o.orderStatus || "Pending",
+      }
+    }
+    // totalOrders
+    return {
+      orderId: o.orderId,
+      customerName: o.customerName || o.email || "Customer",
+      orderDate: formatISTDateTimeCell(o.createdAt),
+      orderStatus: o.orderStatus || "Processing",
+      orderAmount: Number(o.totalAmount) || 0,
+    }
+  })
+
+  return {
+    metric,
+    dateIST,
+    displayDate: formatISTDisplayDate(now),
+    lastUpdatedIST: formatISTTime(now),
+    rows,
+    pagination: { page: clampedPage, limit: safeLimit, total, totalPages },
   }
 }
 

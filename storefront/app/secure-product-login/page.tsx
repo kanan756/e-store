@@ -9,7 +9,7 @@ function LoginFormContent() {
   const searchParams = useSearchParams()
   const errorParam = searchParams.get("error")
 
-  const [email, setEmail] = useState("info@claspo.store")
+  const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(
@@ -21,29 +21,40 @@ function LoginFormContent() {
   )
   const [showPassword, setShowPassword] = useState(false)
 
-  const handleTransfer = async (e?: React.SyntheticEvent) => {
-    if (e) {
-      e.preventDefault()
-      e.stopPropagation()
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (loading) return
+
+    const targetEmail = email.trim()
+    const targetPassword = password
+
+    if (!targetEmail || !targetPassword) {
+      setError("Please enter your manager email and password.")
+      return
     }
+
     setError("")
     setLoading(true)
 
-    const targetEmail = (email || "info@claspo.store").trim()
-    const targetPassword = (password || "Claspo@Manager2026!").trim()
-
     try {
-      await fetch("/api/product-manager/auth/login", {
+      const res = await fetch("/api/product-manager/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: targetEmail, password: targetPassword }),
       })
-    } catch {
-      // Ignore network errors and proceed with direct transfer
-    }
 
-    // Direct onclick transfer to the product manage page
-    window.location.href = "/secure-product-manager"
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data?.success) {
+        setError(data?.error || "Invalid credentials or unauthorized account.")
+        setLoading(false)
+        return
+      }
+
+      window.location.href = "/secure-product-manager"
+    } catch {
+      setError("Unable to reach authentication service. Please try again.")
+      setLoading(false)
+    }
   }
 
   return (
@@ -124,7 +135,7 @@ function LoginFormContent() {
 
       {/* Login Form */}
       <form
-        onSubmit={handleTransfer}
+        onSubmit={handleSubmit}
         action="/api/product-manager/auth/login"
         method="POST"
         noValidate
@@ -145,9 +156,8 @@ function LoginFormContent() {
             type="email"
             name="email"
             id="pm-email-input"
-            value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="info@claspo.store"
+            placeholder="Enter authorized manager email"
             required
             autoComplete="username"
             style={{
@@ -221,8 +231,7 @@ function LoginFormContent() {
         </div>
 
         <button
-          type="button"
-          onClick={handleTransfer}
+          type="submit"
           disabled={loading}
           style={{
             width: "100%",
@@ -245,29 +254,9 @@ function LoginFormContent() {
             if (!loading) e.currentTarget.style.background = "#F36B12"
           }}
         >
-          {loading ? "Transferring to Portal…" : "Sign In to Portal"}
+          {loading ? "Signing In…" : "Sign In to Portal"}
         </button>
       </form>
-
-      <script
-        dangerouslySetInnerHTML={{
-          __html: `
-            (function() {
-              document.addEventListener('click', function(e) {
-                var btn = e.target && (e.target.id === 'pm-toggle-pw-btn' ? e.target : e.target.closest('#pm-toggle-pw-btn'));
-                if (btn) {
-                  var inp = document.getElementById('pm-password-input');
-                  if (inp) {
-                    var isPw = inp.getAttribute('type') === 'password';
-                    inp.setAttribute('type', isPw ? 'text' : 'password');
-                    btn.textContent = isPw ? 'Hide' : 'Show';
-                  }
-                }
-              });
-            })();
-          `,
-        }}
-      />
 
       <div style={{ marginTop: 24, textAlign: "center", borderTop: "1px solid #F3F4F6", paddingTop: 18 }}>
         <span style={{ fontSize: 12, color: "#9CA3AF" }}>
