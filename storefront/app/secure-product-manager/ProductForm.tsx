@@ -226,6 +226,10 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
   const [errorMessage, setErrorMessage] = useState("")
   const [successMessage, setSuccessMessage] = useState("")
   const [pricingError, setPricingError] = useState("")
+  const [validationPopup, setValidationPopup] = useState<{
+    missingFields: { label: string; elementId: string }[]
+    message: string
+  } | null>(null)
 
   const imageInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
@@ -848,38 +852,52 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
     setSuccessMessage("")
 
     // Validation
+    const missingFields: { label: string; elementId: string }[] = []
+
     if (!productName.trim()) {
-      setErrorMessage("Product name is required.")
-      return
+      missingFields.push({ label: "Product Name", elementId: "pm-field-productName" })
     }
-
+    if (!productId.trim()) {
+      missingFields.push({ label: "Product ID", elementId: "pm-field-productId" })
+    }
+    if (!slug.trim()) {
+      missingFields.push({ label: "Product Slug / URL Handle", elementId: "pm-field-slug" })
+    }
     if (!hsn.trim()) {
-      setErrorMessage("HSN code is required.")
-      return
+      missingFields.push({ label: "HSN", elementId: "pm-field-hsn" })
     }
 
-    const parseRequiredNonNegative = (raw: string, label: string): number | null => {
-      if (!raw.trim()) {
-        setErrorMessage(`${label} is required.`)
-        return null
-      }
-      const n = Math.round(parseFloat(raw) * 100) / 100
+    let parsedIgstRate = 0
+    if (!igstRate.trim()) {
+      missingFields.push({ label: "IGST (%)", elementId: "pm-field-igstRate" })
+    } else {
+      const n = Math.round(parseFloat(igstRate) * 100) / 100
       if (isNaN(n) || n < 0) {
-        setErrorMessage(`Please enter a valid non-negative ${label}.`)
-        return null
+        missingFields.push({ label: "IGST (%) (valid non-negative number)", elementId: "pm-field-igstRate" })
+      } else {
+        parsedIgstRate = n
       }
-      return n
     }
-
-    const parsedIgstRate = parseRequiredNonNegative(igstRate, "IGST (%)")
-    if (parsedIgstRate === null) return
 
     if (packOptions.length === 0) {
-      setErrorMessage("Please add at least one Pack Option with status, pricing, and inventory.")
-      return
+      missingFields.push({
+        label: "Pack / Quantity Options (add at least one pack option)",
+        elementId: "pm-field-packOptions",
+      })
+    } else if (editingPackId) {
+      missingFields.push({
+        label: "Pack Option in edit mode (click 'Update Pack Option' or 'Cancel')",
+        elementId: "pm-field-packOptions",
+      })
     }
-    if (editingPackId) {
-      setErrorMessage("Please click 'Update Pack Option' or 'Cancel' to finish editing the current pack.")
+
+    if (missingFields.length > 0) {
+      const msg =
+        missingFields.length === 1
+          ? `${missingFields[0].label} is empty or incomplete.`
+          : `Please fill in the following compulsory fields: ${missingFields.map((f) => f.label).join(", ")}.`
+      setErrorMessage(msg)
+      setValidationPopup({ missingFields, message: msg })
       return
     }
 
@@ -1073,7 +1091,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
       )}
 
       {/* ── Main Form Layout ── */}
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate>
         <div>
           <div>
             {/* General Info Card */}
@@ -1087,6 +1105,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                   Product Name <span style={{ color: "#EF4444" }}>*</span>
                 </label>
                 <input
+                  id="pm-field-productName"
                   type="text"
                   className="pm-input"
                   placeholder="e.g. Spiral Coiled Multi-Core Industrial Cable"
@@ -1102,6 +1121,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                     Product ID <span style={{ color: "#9CA3AF", fontSize: 12 }}>(Unique)</span>
                   </label>
                   <input
+                    id="pm-field-productId"
                     type="text"
                     className="pm-input"
                     placeholder="prod_123456"
@@ -1115,6 +1135,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                 <div className="pm-field-group">
                   <label className="pm-label">Product Slug / URL Handle</label>
                   <input
+                    id="pm-field-slug"
                     type="text"
                     className="pm-input"
                     placeholder="spiral-coiled-industrial-cable"
@@ -1174,6 +1195,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                       HSN <span style={{ color: "#EF4444" }}>*</span>
                     </label>
                     <input
+                      id="pm-field-hsn"
                       type="text"
                       className="pm-input"
                       placeholder="39269099"
@@ -1188,6 +1210,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
                       IGST (%) <span style={{ color: "#EF4444" }}>*</span>
                     </label>
                     <input
+                      id="pm-field-igstRate"
                       type="number"
                       step="0.01"
                       min="0"
@@ -1727,7 +1750,7 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
             </div>
 
             {/* ── Pack / Quantity Options Section ── */}
-            <div className="pm-card" style={{ padding: "28px", marginTop: 28 }}>
+            <div id="pm-field-packOptions" className="pm-card" style={{ padding: "28px", marginTop: 28 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
                 <div>
                   <h2 style={{ fontSize: 16, fontWeight: 800, color: "#17191C", margin: "0 0 4px" }}>
@@ -2585,6 +2608,115 @@ export default function ProductForm({ initialData, isEdit = false }: ProductForm
           </div>
         </div>
       </form>
+
+      {/* ── Compulsory Field Validation Popup ── */}
+      {validationPopup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pm-validation-popup-title"
+          onClick={() => setValidationPopup(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(17, 24, 39, 0.55)",
+            backdropFilter: "blur(3px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 9999,
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "#FFFFFF",
+              borderRadius: 14,
+              maxWidth: 460,
+              width: "100%",
+              padding: "24px 26px",
+              boxShadow: "0 20px 45px rgba(0, 0, 0, 0.22)",
+              border: "1px solid #FCA5A5",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: "50%",
+                  background: "#FEE2E2",
+                  color: "#DC2626",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontWeight: 800,
+                  fontSize: 18,
+                  flexShrink: 0,
+                }}
+              >
+                !
+              </div>
+              <div>
+                <h3
+                  id="pm-validation-popup-title"
+                  style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "#17191C" }}
+                >
+                  {validationPopup.missingFields.length === 1
+                    ? "Compulsory Field Empty"
+                    : "Compulsory Fields Empty"}
+                </h3>
+                <p style={{ margin: "2px 0 0", fontSize: 13, color: "#6B7280" }}>
+                  Please complete the required field{validationPopup.missingFields.length > 1 ? "s" : ""} before saving.
+                </p>
+              </div>
+            </div>
+
+            <ul
+              style={{
+                margin: "14px 0 20px",
+                padding: "12px 14px 12px 28px",
+                background: "#FEF2F2",
+                border: "1px solid #FECACA",
+                borderRadius: 10,
+                color: "#B91C1C",
+                fontSize: 13.5,
+                fontWeight: 600,
+                lineHeight: 1.6,
+              }}
+            >
+              {validationPopup.missingFields.map((field) => (
+                <li key={field.label}>{field.label} is empty</li>
+              ))}
+            </ul>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+              <button
+                type="button"
+                className="pm-btn pm-btn-primary"
+                onClick={() => {
+                  const firstId = validationPopup.missingFields[0]?.elementId
+                  setValidationPopup(null)
+                  if (firstId) {
+                    requestAnimationFrame(() => {
+                      const el = document.getElementById(firstId)
+                      if (el) {
+                        el.scrollIntoView({ behavior: "smooth", block: "center" })
+                        if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+                          el.focus()
+                        }
+                      }
+                    })
+                  }
+                }}
+              >
+                Go to Field
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
