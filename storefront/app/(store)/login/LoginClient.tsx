@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import Image from "next/image"
-import { signIn } from "next-auth/react"
+import { signIn, useSession, getSession } from "next-auth/react"
 import { useRouter, useSearchParams } from "next/navigation"
 
 function EyeIcon({ open }: { open: boolean }) {
@@ -26,11 +26,12 @@ function EyeIcon({ open }: { open: boolean }) {
 export default function LoginClient() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const { status } = useSession()
   const registered = searchParams.get("registered")
   const resetSuccess = searchParams.get("reset")
   const messageParam = searchParams.get("message")
   const errorParam = searchParams.get("error")
-  const callbackUrl = searchParams.get("callbackUrl") || "/account"
+  const callbackUrl = searchParams.get("callbackUrl") || "/"
 
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -41,6 +42,26 @@ export default function LoginClient() {
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
   const [infoMessage, setInfoMessage] = useState("")
+
+  useEffect(() => {
+    if (status === "authenticated") {
+      router.replace(callbackUrl || "/")
+    }
+  }, [status, callbackUrl, router])
+
+  // Reset stuck loading states and redirect authenticated users on bfcache Back/Forward restore
+  useEffect(() => {
+    const handlePageShow = async () => {
+      setGoogleLoading(false)
+      setLoading(false)
+      const fresh = await getSession()
+      if (fresh?.user) {
+        window.location.replace(callbackUrl || "/")
+      }
+    }
+    window.addEventListener("pageshow", handlePageShow)
+    return () => window.removeEventListener("pageshow", handlePageShow)
+  }, [callbackUrl])
 
   useEffect(() => {
     if (registered === "true") {
@@ -106,8 +127,8 @@ export default function LoginClient() {
         return
       }
 
-      // Customer redirect
-      window.location.href = callbackUrl || "/account"
+      // Replace history entry so Back button does not return to /login
+      window.location.replace(callbackUrl || "/")
     } catch (err: any) {
       setError("An unexpected error occurred. Please try again.")
       setLoading(false)
@@ -118,7 +139,7 @@ export default function LoginClient() {
     setError("")
     setGoogleLoading(true)
     try {
-      const res = await signIn("google", { callbackUrl: callbackUrl || "/account" })
+      const res = await signIn("google", { callbackUrl: callbackUrl || "/" })
       if (res?.error) {
         setError("Google Sign-In failed. Please check your Google OAuth configuration and try again.")
         setGoogleLoading(false)

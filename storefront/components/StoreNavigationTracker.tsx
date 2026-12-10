@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import { usePathname, useSearchParams } from "next/navigation"
-import { useSession } from "next-auth/react"
+import { useSession, getSession } from "next-auth/react"
 import { recordCustomerNavigation } from "@/lib/navigation-history"
 import {
   recordDeviceActivity,
@@ -45,8 +45,24 @@ function resolveDeviceActivityType(pathname: string): {
 export default function StoreNavigationTracker() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const { data: session } = useSession()
+  const { data: session, update } = useSession()
   const lastRecordedRef = useRef<string>("")
+
+  // Re-validate session on browser Back/Forward cache (bfcache) restore
+  useEffect(() => {
+    const PROTECTED_PREFIXES = ["/account", "/checkout", "/track-order", "/wallet", "/profile"]
+    const handlePageShow = async (e: PageTransitionEvent) => {
+      if (!e.persisted) return
+      const freshSession = await getSession()
+      void update()
+      const currentPath = window.location.pathname || "/"
+      if (!freshSession?.user && PROTECTED_PREFIXES.some((p) => currentPath.startsWith(p))) {
+        window.location.replace(`/login?callbackUrl=${encodeURIComponent(currentPath)}`)
+      }
+    }
+    window.addEventListener("pageshow", handlePageShow)
+    return () => window.removeEventListener("pageshow", handlePageShow)
+  }, [update])
 
   // Setup cross-tab sync listener to clear local device activity cache on logout
   useEffect(() => {

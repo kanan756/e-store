@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import Image from "next/image"
-import { signIn } from "next-auth/react"
+import { signIn, getSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
 
 function EyeIcon({ open }: { open: boolean }) {
@@ -84,6 +84,20 @@ export default function SignupClient() {
   const [googleLoading, setGoogleLoading] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
+
+  // Reset stuck loading states and redirect authenticated users on bfcache Back/Forward restore
+  useEffect(() => {
+    const handlePageShow = async () => {
+      setGoogleLoading(false)
+      setLoading(false)
+      const fresh = await getSession()
+      if (fresh?.user) {
+        window.location.replace("/")
+      }
+    }
+    window.addEventListener("pageshow", handlePageShow)
+    return () => window.removeEventListener("pageshow", handlePageShow)
+  }, [])
 
   // Email OTP verification state
   const [verificationState, setVerificationState] = useState<
@@ -285,7 +299,7 @@ export default function SignupClient() {
       })
 
       if (loginRes?.ok) {
-        router.push("/account")
+        router.replace("/")
       } else {
         router.push("/login?registered=true")
       }
@@ -299,7 +313,7 @@ export default function SignupClient() {
     setError("")
     setGoogleLoading(true)
     try {
-      const res = await signIn("google", { callbackUrl: "/account" })
+      const res = await signIn("google", { callbackUrl: "/" })
       if (res?.error) {
         setError("Google Sign-In failed. Please check your Google OAuth configuration and try again.")
         setGoogleLoading(false)
