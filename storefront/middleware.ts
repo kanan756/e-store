@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
+import { canAccessPMApiPath, canAccessPMPath, parsePMRoles, type PMRole } from "@/lib/pm-roles"
 
 const PM_COOKIE_NAME = "claspo_pm_session"
 
@@ -24,15 +25,15 @@ function decodeBase64UrlJson<T>(base64url: string): T | null {
   }
 }
 
-async function verifyPMCookieEdge(token: string | undefined): Promise<boolean> {
-  if (!token || !token.includes(".")) return false
+async function verifyPMCookieEdge(token: string | undefined): Promise<{ valid: boolean; roles: PMRole[] }> {
+  if (!token || !token.includes(".")) return { valid: false, roles: [] }
   const parts = token.split(".")
-  if (parts.length !== 2) return false
+  if (parts.length !== 2) return { valid: false, roles: [] }
   const [payload, signature] = parts
-  if (!payload || !signature) return false
+  if (!payload || !signature) return { valid: false, roles: [] }
 
   const secret = process.env.PRODUCT_MANAGER_SESSION_SECRET || process.env.NEXTAUTH_SECRET
-  if (!secret || secret.trim().length < 16) return false
+  if (!secret || secret.trim().length < 16) return { valid: false, roles: [] }
 
   try {
     const enc = new TextEncoder()
@@ -46,7 +47,7 @@ async function verifyPMCookieEdge(token: string | undefined): Promise<boolean> {
 
     const sigBytes = base64UrlToUint8Array(signature)
     const valid = await crypto.subtle.verify("HMAC", key, sigBytes as BufferSource, enc.encode(payload))
-    if (!valid) return false
+    if (!valid) return { valid: false, roles: [] }
 
     const session = decodeBase64UrlJson<{
       role?: string
@@ -57,19 +58,21 @@ async function verifyPMCookieEdge(token: string | undefined): Promise<boolean> {
       expiresAt?: number
     }>(payload)
 
-    if (!session) return false
+    if (!session) return { valid: false, roles: [] }
     const now = Math.floor(Date.now() / 1000)
-    if (!session.expiresAt || session.expiresAt < now) return false
-    const hasValidRole =
-      Boolean(session.role && session.role.trim().length > 0) ||
-      (Array.isArray(session.roles) && session.roles.length > 0)
-    if (!hasValidRole) return false
-    if (!session.email || !session.managerId) return false
-    if (typeof session.tokenVersion !== "number" || session.tokenVersion < 1) return false
+    if (!session.expiresAt || session.expiresAt < now) return { valid: false, roles: [] }
+    const roles = Array.isArray(session.roles)
+      ? parsePMRoles(session.roles.join(","))
+      : parsePMRoles(session.role)
+    if (roles.length === 0) return { valid: false, roles: [] }
+    if (!session.email || !session.managerId) return { valid: false, roles: [] }
+    if (typeof session.tokenVersion !== "number" || session.tokenVersion < 1) {
+      return { valid: false, roles: [] }
+    }
 
-    return true
+    return { valid: true, roles }
   } catch {
-    return false
+    return { valid: false, roles: [] }
   }
 }
 
@@ -84,14 +87,27 @@ export async function middleware(request: NextRequest) {
   }
 
   const token = request.cookies.get(PM_COOKIE_NAME)?.value
-  const isValid = await verifyPMCookieEdge(token)
+  const { valid, roles } = await verifyPMCookieEdge(token)
 
-  if (!isValid) {
+  if (!valid) {
     if (pathname.startsWith("/api/product-manager")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
     const loginUrl = new URL("/secure-product-login?error=unauthorized", request.url)
     return NextResponse.redirect(loginUrl)
+  }
+
+  if (pathname.startsWith("/api/product-manager")) {
+    if (!canAccessPMApiPath(roles, pathname)) {
+      return NextResponse.json(
+        { error: "Forbidden: your account does not have permission for this resource." },
+        { status: 403 }
+      )
+    }
+  } else if (pathname.startsWith("/secure-product-manager")) {
+    if (!canAccessPMPath(roles, pathname)) {
+      return NextResponse.redirect(new URL("/secure-product-manager", request.url))
+    }
   }
 
   return NextResponse.next()

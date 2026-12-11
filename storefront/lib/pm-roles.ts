@@ -134,3 +134,44 @@ export function canAccessPMPath(userRoles: readonly PMRole[] | undefined, pathna
   }
   return false
 }
+
+export function canAccessPMApiPath(userRoles: readonly PMRole[] | undefined, pathname: string): boolean {
+  if (!userRoles || userRoles.length === 0) return false
+  if (userRoles.includes("super_admin")) return true
+
+  if (
+    pathname.startsWith("/api/product-manager/auth/") ||
+    pathname.startsWith("/api/product-manager/notifications") ||
+    pathname.startsWith("/api/product-manager/analytics")
+  ) {
+    return true
+  }
+  if (pathname.startsWith("/api/product-manager/users")) {
+    return false
+  }
+  if (pathname.startsWith("/api/product-manager/orders")) {
+    return hasPMRole(userRoles, ["order_status_manager", "return_cancel_manager", "refund_manager"])
+  }
+  if (pathname.startsWith("/api/product-manager/returns")) {
+    return hasPMRole(userRoles, ["return_cancel_manager", "refund_manager"])
+  }
+  if (
+    pathname.startsWith("/api/product-manager/products") ||
+    pathname.startsWith("/api/product-manager/reviews")
+  ) {
+    return hasPMRole(userRoles, ["product_inventory_manager"])
+  }
+  if (
+    pathname.startsWith("/api/product-manager/blogs") ||
+    pathname.startsWith("/api/product-manager/coupons")
+  ) {
+    return hasPMRole(userRoles, ["marketing_content_manager"])
+  }
+  if (
+    pathname.startsWith("/api/product-manager/upload") ||
+    pathname.startsWith("/api/product-manager/media")
+  ) {
+    return hasPMRole(userRoles, ["product_inventory_manager", "marketing_content_manager"])
+  }
+  return false
+}
