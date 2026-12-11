@@ -3,7 +3,8 @@ export type PMRole =
   | "order_status_manager"
   | "return_cancel_manager"
   | "refund_manager"
-  | "catalog_manager"
+  | "product_inventory_manager"
+  | "marketing_content_manager"
 
 export interface PMRoleDefinition {
   id: PMRole
@@ -38,10 +39,16 @@ export const PM_ROLE_DEFINITIONS: PMRoleDefinition[] = [
     description: "Manage cancelled/returned product refund status and approve wallet/payment refunds.",
   },
   {
-    id: "catalog_manager",
-    label: "Catalog & Marketing Manager",
-    shortLabel: "Catalog & Content",
-    description: "Manage products, inventory, reviews, blogs, and discount coupons.",
+    id: "product_inventory_manager",
+    label: "Products, Inventory & Reviews Manager",
+    shortLabel: "Products & Reviews",
+    description: "Manage products, stock inventory, and customer reviews.",
+  },
+  {
+    id: "marketing_content_manager",
+    label: "Blogs & Coupons Manager",
+    shortLabel: "Blogs & Coupons",
+    description: "Manage blog posts and discount coupons.",
   },
 ]
 
@@ -65,6 +72,9 @@ export function parsePMRoles(raw: string | undefined | null): PMRole[] {
   for (const part of parts) {
     if (part === "product_manager") {
       if (!roles.includes("super_admin")) roles.push("super_admin")
+    } else if (part === "catalog_manager") {
+      if (!roles.includes("product_inventory_manager")) roles.push("product_inventory_manager")
+      if (!roles.includes("marketing_content_manager")) roles.push("marketing_content_manager")
     } else if (VALID_ROLES.has(part as PMRole) && !roles.includes(part as PMRole)) {
       roles.push(part as PMRole)
     }
@@ -112,11 +122,15 @@ export function canAccessPMPath(userRoles: readonly PMRole[] | undefined, pathna
   }
   if (
     pathname.startsWith("/secure-product-manager/products") ||
-    pathname.startsWith("/secure-product-manager/reviews") ||
+    pathname.startsWith("/secure-product-manager/reviews")
+  ) {
+    return hasPMRole(userRoles, ["product_inventory_manager"])
+  }
+  if (
     pathname.startsWith("/secure-product-manager/blogs") ||
     pathname.startsWith("/secure-product-manager/coupons")
   ) {
-    return hasPMRole(userRoles, ["catalog_manager"])
+    return hasPMRole(userRoles, ["marketing_content_manager"])
   }
   return false
 }

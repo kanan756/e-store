@@ -10,7 +10,8 @@ const roleEnum = z.enum([
   "order_status_manager",
   "return_cancel_manager",
   "refund_manager",
-  "catalog_manager",
+  "product_inventory_manager",
+  "marketing_content_manager",
 ])
 
 const updateUserSchema = z.object({
