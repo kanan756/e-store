@@ -8,7 +8,8 @@
 import { NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
-import { getProductManagerSession } from "@/lib/pm-auth"
+import { requirePMSession } from "@/lib/pm-auth"
+import { hasPMRole } from "@/lib/pm-roles"
 import { rejectOrder, getAllOrders, restoreStockForOrder } from "@/lib/sheets"
 
 const rejectSchema = z.object({
@@ -20,10 +21,8 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
-  const session = await getProductManagerSession()
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized access" }, { status: 401 })
-  }
+  const { session, errorResponse } = await requirePMSession(["return_cancel_manager", "refund_manager"])
+  if (errorResponse) return errorResponse
 
   const { orderId } = await params
 
@@ -43,6 +42,13 @@ export async function POST(
     return NextResponse.json(
       { error: parsed.error.issues[0]?.message || "Invalid request" },
       { status: 400 }
+    )
+  }
+
+  if (parsed.data.refundPayment && !hasPMRole(session.roles, ["refund_manager"])) {
+    return NextResponse.json(
+      { error: "Forbidden: Refund Manager role is required to trigger payment refunds." },
+      { status: 403 }
     )
   }
 

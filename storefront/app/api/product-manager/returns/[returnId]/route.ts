@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
-import { getProductManagerSession } from "@/lib/pm-auth"
+import { requirePMSession } from "@/lib/pm-auth"
+import { hasPMRole } from "@/lib/pm-roles"
 import { cancelDelhiveryShipment } from "@/lib/delhivery"
 import {
   getAllOrders,
@@ -21,10 +22,8 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ returnId: string }> }
 ) {
-  const session = await getProductManagerSession()
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
+  const { session, errorResponse } = await requirePMSession(["return_cancel_manager", "refund_manager"])
+  if (errorResponse) return errorResponse
 
   try {
     const { returnId } = await context.params
@@ -34,6 +33,20 @@ export async function PATCH(
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid return update" },
         { status: 400 }
+      )
+    }
+
+    if (parsed.data.nextStatus === "Wallet Credited") {
+      if (!hasPMRole(session.roles, ["refund_manager"])) {
+        return NextResponse.json(
+          { error: "Forbidden: Refund Manager role is required to approve/issue refunds." },
+          { status: 403 }
+        )
+      }
+    } else if (!hasPMRole(session.roles, ["return_cancel_manager"])) {
+      return NextResponse.json(
+        { error: "Forbidden: Return & Cancellation Manager role is required for this action." },
+        { status: 403 }
       )
     }
 

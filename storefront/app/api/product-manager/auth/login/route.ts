@@ -93,6 +93,7 @@ export async function POST(request: Request) {
       user: {
         email: session.email,
         role: session.role,
+        roles: session.roles,
       },
     })
 

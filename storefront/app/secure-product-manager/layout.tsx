@@ -25,7 +25,7 @@ export default async function SecureProductManagerLayout({
 
   return (
     <div className="pm-portal-shell">
-      <PmSidebar userEmail={session.email} />
+      <PmSidebar userEmail={session.email} userRoles={session.roles} />
 
       {/* ── Main Work Area ── */}
       <div className="pm-container">

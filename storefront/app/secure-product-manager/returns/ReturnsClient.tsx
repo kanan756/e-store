@@ -5,6 +5,7 @@ import { formatPrice } from "@/lib/format"
 import type { ReturnRequestRecord, ReturnStatus } from "@/lib/sheets"
 import { buildPaginationMeta, type PaginationMeta } from "@/lib/pagination"
 import PaginationControls from "@/components/PaginationControls"
+import { hasPMRole, type PMRole } from "@/lib/pm-roles"
 
 interface EnrichedManagerReturn extends ReturnRequestRecord {
   customerName: string
@@ -24,7 +25,9 @@ const STATUS_BADGE: Record<ReturnStatus, { bg: string; color: string; border: st
   Rejected: { bg: "#FEF2F2", color: "#DC2626", border: "#FECACA" },
 }
 
-export default function ReturnsClient() {
+export default function ReturnsClient({ userRoles = ["super_admin"] }: { userRoles?: PMRole[] }) {
+  const canManageReturnCancel = hasPMRole(userRoles, ["return_cancel_manager"])
+  const canManageRefund = hasPMRole(userRoles, ["refund_manager"])
   const [returns, setReturns] = useState<EnrichedManagerReturn[]>([])
   const [pagination, setPagination] = useState<PaginationMeta>(() => buildPaginationMeta(0, 1, 10))
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({})
@@ -351,7 +354,7 @@ export default function ReturnsClient() {
                 const isCancel = selected.requestType === "Cancellation"
                 return (
                   <>
-                    {selected.returnStatus === "Requested" && (
+                    {canManageReturnCancel && selected.returnStatus === "Requested" && (
                       <button
                         type="button"
                         disabled={updating}
@@ -361,7 +364,7 @@ export default function ReturnsClient() {
                         {isCancel ? "Approve Cancellation" : "Approve Return"}
                       </button>
                     )}
-                    {selected.returnStatus === "Approved" && (
+                    {canManageReturnCancel && selected.returnStatus === "Approved" && (
                       <button
                         type="button"
                         disabled={updating}
@@ -371,8 +374,9 @@ export default function ReturnsClient() {
                         {isCancel ? "Mark Cancellation Processing" : "Mark Return Received"}
                       </button>
                     )}
-                    {((isCancel && selected.returnStatus === "Approved") ||
-                      selected.returnStatus === "Return Received") && (
+                    {canManageRefund &&
+                      ((isCancel && selected.returnStatus === "Approved") ||
+                        selected.returnStatus === "Return Received") && (
                       <button
                         type="button"
                         disabled={updating}
@@ -384,9 +388,10 @@ export default function ReturnsClient() {
                           : "Complete & Credit Wallet"}
                       </button>
                     )}
-                    {(selected.returnStatus === "Requested" ||
-                      selected.returnStatus === "Approved" ||
-                      selected.returnStatus === "Return Received") && (
+                    {canManageReturnCancel &&
+                      (selected.returnStatus === "Requested" ||
+                        selected.returnStatus === "Approved" ||
+                        selected.returnStatus === "Return Received") && (
                       <button
                         type="button"
                         disabled={updating}

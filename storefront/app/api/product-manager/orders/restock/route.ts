@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
-import { getProductManagerSession } from "@/lib/pm-auth"
+import { requirePMSession } from "@/lib/pm-auth"
 import { restoreStockForOrder, updateOrderStatusByPaymentId } from "@/lib/sheets"
 
 const restockSchema = z.object({
@@ -21,10 +21,11 @@ const restockSchema = z.object({
 })
 
 export async function POST(request: Request) {
-  const session = await getProductManagerSession()
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized access" }, { status: 401 })
-  }
+  const { errorResponse } = await requirePMSession([
+    "order_status_manager",
+    "return_cancel_manager",
+  ])
+  if (errorResponse) return errorResponse
 
   try {
     const body = await request.json()

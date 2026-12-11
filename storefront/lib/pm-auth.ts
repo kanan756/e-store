@@ -16,6 +16,7 @@ import bcrypt from "bcryptjs"
 import { cookies } from "next/headers"
 import { NextResponse } from "next/server"
 import { getProductManagerByEmail, updateProductManager } from "@/lib/sheets"
+import { hasPMRole, parsePMRoles, type PMRole } from "@/lib/pm-roles"
 
 export const PM_COOKIE_NAME = "claspo_pm_session"
 const SESSION_DURATION_SECONDS = 8 * 60 * 60 // 8 hours
@@ -27,7 +28,8 @@ const DUMMY_BCRYPT_HASH = "$2b$10$CwTycUXWue0Thq9StjUM0uJ8vfu9vMbMSHkDqTAF47UMeb
 export interface PMSession {
   managerId: string
   email: string
-  role: "product_manager"
+  role: string
+  roles: PMRole[]
   tokenVersion: number
   issuedAt: number
   expiresAt: number
@@ -99,9 +101,13 @@ export function verifyPMSessionToken(token: string): PMSession | null {
       return null // Expired
     }
 
-    if (session.role !== "product_manager") {
+    const roles = Array.isArray(session.roles)
+      ? parsePMRoles(session.roles.join(","))
+      : parsePMRoles(session.role)
+    if (roles.length === 0) {
       return null
     }
+    session.roles = roles
 
     if (!session.email || typeof session.email !== "string" || !session.managerId) {
       return null
@@ -189,15 +195,14 @@ export async function authenticateProductManager(
     }
   }
 
-  const envAllowlist = process.env.PRODUCT_MANAGER_EMAIL?.trim().toLowerCase()
   const manager = await getProductManagerByEmail(cleanEmail).catch(() => null)
+  const roles = manager ? parsePMRoles(manager.role) : []
 
   const isAuthorizedAccount =
     Boolean(manager) &&
     manager!.isActive &&
-    manager!.role === "product_manager" &&
-    Boolean(manager!.passwordHash) &&
-    (!envAllowlist || manager!.email === envAllowlist)
+    roles.length > 0 &&
+    Boolean(manager!.passwordHash)
 
   // Always run bcrypt.compare to avoid timing side-channels that reveal account existence
   const hashToCompare = isAuthorizedAccount ? manager!.passwordHash : DUMMY_BCRYPT_HASH
@@ -217,7 +222,8 @@ export async function authenticateProductManager(
   const session: PMSession = {
     managerId: manager!.managerId,
     email: manager!.email,
-    role: "product_manager",
+    role: manager!.role,
+    roles,
     tokenVersion: manager!.tokenVersion,
     issuedAt: now,
     expiresAt: now + SESSION_DURATION_SECONDS,
@@ -240,19 +246,45 @@ export async function getProductManagerSession(): Promise<PMSession | null> {
     if (!session) return null
 
     const manager = await getProductManagerByEmail(session.email).catch(() => null)
+    const liveRoles = manager ? parsePMRoles(manager.role) : []
     if (
       !manager ||
       !manager.isActive ||
-      manager.role !== "product_manager" ||
+      liveRoles.length === 0 ||
       manager.tokenVersion !== session.tokenVersion
     ) {
       return null
     }
 
-    return session
+    return {
+      ...session,
+      role: manager.role,
+      roles: liveRoles,
+    }
   } catch {
     return null
   }
+}
+
+/**
+ * Enforce authentication + optional role check for PM API routes.
+ */
+export async function requirePMSession(
+  allowedRoles?: readonly PMRole[]
+): Promise<{ session: PMSession; errorResponse?: never } | { session?: never; errorResponse: NextResponse }> {
+  const session = await getProductManagerSession()
+  if (!session) {
+    return { errorResponse: NextResponse.json({ error: "Unauthorized access" }, { status: 401 }) }
+  }
+  if (allowedRoles && allowedRoles.length > 0 && !hasPMRole(session.roles, allowedRoles)) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "Forbidden: your account does not have permission for this action." },
+        { status: 403 }
+      ),
+    }
+  }
+  return { session }
 }
 
 /**

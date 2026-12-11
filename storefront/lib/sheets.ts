@@ -516,7 +516,7 @@ export interface ProductManager {
   managerId: string
   email: string
   passwordHash: string
-  role: "product_manager"
+  role: string
   isActive: boolean
   tokenVersion: number
   lastLoginAt: string
@@ -1194,7 +1194,7 @@ async function fetchAllProductManagersRaw(): Promise<ProductManager[]> {
       managerId: String(r[0] ?? "").trim(),
       email: String(r[1] ?? "").trim().toLowerCase(),
       passwordHash: String(r[2] ?? "").trim(),
-      role: (String(r[3] ?? "product_manager").trim() || "product_manager") as "product_manager",
+      role: String(r[3] ?? "product_manager").trim() || "product_manager",
       isActive: String(r[4] ?? "true").trim().toLowerCase() === "true",
       tokenVersion: Math.max(1, parseInt(String(r[5] ?? "1"), 10) || 1),
       lastLoginAt: String(r[6] ?? "").trim(),
@@ -1215,7 +1215,7 @@ export async function getProductManagerByEmail(email: string): Promise<ProductMa
 
 export async function updateProductManager(
   managerId: string,
-  updates: Partial<Pick<ProductManager, "passwordHash" | "isActive" | "tokenVersion" | "lastLoginAt">>
+  updates: Partial<Pick<ProductManager, "passwordHash" | "role" | "isActive" | "tokenVersion" | "lastLoginAt">>
 ): Promise<boolean> {
   if (!isSheetsConfigured()) {
     throw new Error("Google Sheets database is not configured.")
@@ -1244,7 +1244,7 @@ export async function updateProductManager(
           sanitizeSheetText(merged.managerId),
           sanitizeSheetText(merged.email.toLowerCase()),
           merged.passwordHash.trim(),
-          "product_manager",
+          sanitizeSheetText(merged.role || "product_manager"),
           merged.isActive ? "true" : "false",
           String(merged.tokenVersion),
           sanitizeSheetText(merged.lastLoginAt),
@@ -1274,6 +1274,7 @@ export async function upsertProductManager(
   if (existing && existing.rowIndex) {
     await updateProductManager(existing.managerId, {
       passwordHash: manager.passwordHash,
+      role: manager.role,
       isActive: manager.isActive,
       tokenVersion: manager.tokenVersion,
       lastLoginAt: manager.lastLoginAt,
@@ -1295,7 +1296,7 @@ export async function upsertProductManager(
           sanitizeSheetText(manager.managerId),
           sanitizeSheetText(cleanEmail),
           manager.passwordHash.trim(),
-          "product_manager",
+          sanitizeSheetText(manager.role || "product_manager"),
           manager.isActive ? "true" : "false",
           String(manager.tokenVersion),
           sanitizeSheetText(manager.lastLoginAt),

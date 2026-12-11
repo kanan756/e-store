@@ -6,9 +6,11 @@ import Image from "next/image"
 import { usePathname } from "next/navigation"
 import LogoutButton from "./LogoutButton"
 import PmNotificationBell from "./PmNotificationBell"
+import { canAccessPMPath, getPMRoleLabel, type PMRole } from "@/lib/pm-roles"
 
 interface PmSidebarProps {
   userEmail: string
+  userRoles: PMRole[]
 }
 
 const NAV_ITEMS = [
@@ -118,9 +120,22 @@ const NAV_ITEMS = [
       </svg>
     ),
   },
+  {
+    href: "/secure-product-manager/users",
+    label: "Users & Roles",
+    exact: false,
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    ),
+  },
 ]
 
-export default function PmSidebar({ userEmail }: PmSidebarProps) {
+export default function PmSidebar({ userEmail, userRoles }: PmSidebarProps) {
   const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -209,7 +224,7 @@ export default function PmSidebar({ userEmail }: PmSidebarProps) {
         </div>
 
         <nav className="pm-sidebar-nav" aria-label="Product Management Navigation">
-          {NAV_ITEMS.map((item) => (
+          {NAV_ITEMS.filter((item) => canAccessPMPath(userRoles, item.href)).map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -229,6 +244,24 @@ export default function PmSidebar({ userEmail }: PmSidebarProps) {
             </div>
             <div style={{ fontSize: 13, fontWeight: 700, color: "#F3F4F6", wordBreak: "break-all" }}>
               {userEmail}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>
+              {userRoles.map((role) => (
+                <span
+                  key={role}
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    background: "rgba(243, 107, 18, 0.2)",
+                    color: "#FDBA74",
+                    border: "1px solid rgba(243, 107, 18, 0.4)",
+                  }}
+                >
+                  {getPMRoleLabel(role)}
+                </span>
+              ))}
             </div>
           </div>
           <LogoutButton />

@@ -8,7 +8,7 @@
 import { NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
-import { getProductManagerSession } from "@/lib/pm-auth"
+import { requirePMSession } from "@/lib/pm-auth"
 import {
   getAllOrders,
   transitionOrderStatus,
@@ -35,10 +35,8 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
-  const session = await getProductManagerSession()
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized access" }, { status: 401 })
-  }
+  const { session, errorResponse } = await requirePMSession(["order_status_manager"])
+  if (errorResponse) return errorResponse
 
   const { orderId } = await params
   if (!orderId) {

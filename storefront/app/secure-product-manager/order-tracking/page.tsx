@@ -1,3 +1,6 @@
+import { redirect } from "next/navigation"
+import { getProductManagerSession } from "@/lib/pm-auth"
+import { hasPMRole } from "@/lib/pm-roles"
 import { getAllOrders, getProducts } from "@/lib/sheets"
 import { paginateItems, sortByDateDesc } from "@/lib/pagination"
 import OrderTrackingClient from "./OrderTrackingClient"
@@ -7,6 +10,14 @@ export const metadata = {
 }
 
 export default async function OrderTrackingPage() {
+  const session = await getProductManagerSession()
+  if (
+    !session ||
+    !hasPMRole(session.roles, ["order_status_manager", "return_cancel_manager", "refund_manager"])
+  ) {
+    redirect("/secure-product-manager")
+  }
+
   const [allOrders, products] = await Promise.all([
     getAllOrders(),
     getProducts(true),

@@ -50,6 +50,7 @@ async function verifyPMCookieEdge(token: string | undefined): Promise<boolean> {
 
     const session = decodeBase64UrlJson<{
       role?: string
+      roles?: string[]
       email?: string
       managerId?: string
       tokenVersion?: number
@@ -59,7 +60,10 @@ async function verifyPMCookieEdge(token: string | undefined): Promise<boolean> {
     if (!session) return false
     const now = Math.floor(Date.now() / 1000)
     if (!session.expiresAt || session.expiresAt < now) return false
-    if (session.role !== "product_manager") return false
+    const hasValidRole =
+      Boolean(session.role && session.role.trim().length > 0) ||
+      (Array.isArray(session.roles) && session.roles.length > 0)
+    if (!hasValidRole) return false
     if (!session.email || !session.managerId) return false
     if (typeof session.tokenVersion !== "number" || session.tokenVersion < 1) return false
 

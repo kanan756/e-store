@@ -5,7 +5,7 @@
  */
 
 import { NextResponse } from "next/server"
-import { getProductManagerSession } from "@/lib/pm-auth"
+import { requirePMSession } from "@/lib/pm-auth"
 import {
   getAllOrders,
   getOrderStatusCountsFromSheet,
@@ -14,10 +14,12 @@ import {
 import { paginateItems, parsePaginationParams, sortByDateDesc } from "@/lib/pagination"
 
 export async function GET(request: Request) {
-  const session = await getProductManagerSession()
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized access" }, { status: 401 })
-  }
+  const { errorResponse } = await requirePMSession([
+    "order_status_manager",
+    "return_cancel_manager",
+    "refund_manager",
+  ])
+  if (errorResponse) return errorResponse
 
   try {
     const { searchParams } = new URL(request.url)

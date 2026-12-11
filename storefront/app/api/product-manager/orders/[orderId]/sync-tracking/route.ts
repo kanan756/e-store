@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
-import { getProductManagerSession } from "@/lib/pm-auth"
+import { requirePMSession } from "@/lib/pm-auth"
 import { fetchDelhiveryTracking } from "@/lib/delhivery"
 import { applyDelhiveryTrackingEvent, getAllOrders } from "@/lib/sheets"
 
@@ -8,10 +8,8 @@ export async function POST(
   _request: Request,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
-  const session = await getProductManagerSession()
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized access" }, { status: 401 })
-  }
+  const { session, errorResponse } = await requirePMSession(["order_status_manager"])
+  if (errorResponse) return errorResponse
 
   const { orderId } = await params
   const orders = await getAllOrders()
